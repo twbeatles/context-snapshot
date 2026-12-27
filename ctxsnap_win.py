@@ -4,6 +4,7 @@ import sys
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from ctxsnap import i18n
 from ctxsnap.app_storage import (
     app_dir,
     ensure_storage,
@@ -17,7 +18,7 @@ from ctxsnap.restore import open_folder
 from ctxsnap.ui.dialogs.onboarding import OnboardingDialog
 from ctxsnap.ui.hotkey import HotkeyFilter, register_hotkey, unregister_hotkey
 from ctxsnap.ui.main_window import MainWindow
-from ctxsnap.ui.styles import APP_QSS, set_pretty_style
+from ctxsnap.ui.styles import build_app_qss, set_pretty_style
 from ctxsnap.utils import log_exc, resource_path
 
 # -------- Logging --------
@@ -75,11 +76,21 @@ def build_tray(
     return tray
 
 
+def install_qt_translator(app: QtWidgets.QApplication) -> None:
+    """Translate Qt's own buttons (Yes/No, file dialogs) to match the app."""
+    if i18n.CURRENT_LANG == "en":
+        return
+    translator = QtCore.QTranslator(app)
+    path = QtCore.QLibraryInfo.path(QtCore.QLibraryInfo.LibraryPath.TranslationsPath)
+    if translator.load(f"qtbase_{i18n.CURRENT_LANG}", path):
+        app.installTranslator(translator)
+
+
 def main() -> None:
     app = QtWidgets.QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     set_pretty_style(app)
-    app.setStyleSheet(APP_QSS)
+    app.setStyleSheet(build_app_qss())
 
     # Logging
     log_file = setup_logging()
@@ -100,6 +111,7 @@ def main() -> None:
         LOGGER.warning("Failed to save migrated settings at startup.")
 
     set_language(settings.get("language"))
+    install_qt_translator(app)
     win = MainWindow()
     win.show()
 
@@ -113,8 +125,7 @@ def main() -> None:
 
         # Keep menu/hotkey label consistent after onboarding
         win._build_menus()
-        if hasattr(win, "btn_quick"):
-            win.btn_quick.setText(f"Quick Snapshot ({win.hotkey_label()})")
+        win.sync_hotkey_labels()
 
     tray = build_tray(app, win)
 
@@ -135,7 +146,7 @@ def main() -> None:
         unregister_hotkey(hotkey_id)
         hk = migrate_settings(win.settings).get("hotkey", {})
         if not hk.get("enabled", True):
-            win.statusBar().showMessage("Hotkey disabled.", 2500)
+            win.statusBar().showMessage(tr("Hotkey disabled"), 2500)
             return
         ok = register_hotkey(
             hotkey_id,
@@ -219,10 +230,9 @@ def main() -> None:
 
         # Update UI labels that depend on hotkey
         win._build_menus()
-        if hasattr(win, "btn_quick"):
-            win.btn_quick.setText(f"Quick Snapshot ({win.hotkey_label()})")
+        win.sync_hotkey_labels()
         if hasattr(tray, "act_quick"):
-            tray.act_quick.setText(f"Quick Snapshot ({win.hotkey_label()})")  # type: ignore[attr-defined]
+            tray.act_quick.setText(f"{tr('Quick Snapshot')} ({win.hotkey_label()})")  # type: ignore[attr-defined]
 
     win.on_settings_applied = apply_hotkey_from_settings
     apply_hotkey_from_settings()

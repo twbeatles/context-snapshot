@@ -5,6 +5,8 @@ from typing import Any, Dict, List, Optional
 from PySide6 import QtCore, QtWidgets
 
 from ctxsnap.i18n import tr
+from ctxsnap.ui.common import compact_combo, fit_to_screen, make_scrollable
+from ctxsnap.ui.styles import NoScrollComboBox
 
 
 class RestorePreviewDialog(QtWidgets.QDialog):
@@ -24,28 +26,28 @@ class RestorePreviewDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.setWindowTitle(tr("Restore preview"))
         self.setModal(True)
-        self.setMinimumWidth(700)
-        self.setMinimumHeight(500)
+        self.setMinimumSize(560, 420)
 
         # Title section
-        title = QtWidgets.QLabel("🔄 " + snap.get("title", "Snapshot"))
+        title = QtWidgets.QLabel(str(snap.get("title", "Snapshot")))
+        title.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+        title.setWordWrap(True)
         title.setObjectName("TitleLabel")
 
         hint = QtWidgets.QLabel(tr("Restore hint"))
         hint.setObjectName("HintLabel")
+        hint.setWordWrap(True)
 
         # Restore options groupbox
         options_group = QtWidgets.QGroupBox(tr("Restore Options"))
         options_layout = QtWidgets.QVBoxLayout(options_group)
         options_layout.setSpacing(8)
 
-        self.cb_folder = QtWidgets.QCheckBox("📁 " + tr("Open folder"))
-        self.cb_terminal = QtWidgets.QCheckBox("💻 " + tr("Open terminal"))
-        self.cb_vscode = QtWidgets.QCheckBox("🔷 " + tr("Open VSCode"))
-        self.cb_running_apps = QtWidgets.QCheckBox("📱 " + tr("Open running apps"))
-        self.cb_checklist = QtWidgets.QCheckBox(
-            "✅ " + tr("Show post-restore checklist")
-        )
+        self.cb_folder = QtWidgets.QCheckBox(tr("Open folder"))
+        self.cb_terminal = QtWidgets.QCheckBox(tr("Open terminal"))
+        self.cb_vscode = QtWidgets.QCheckBox(tr("Open VSCode"))
+        self.cb_running_apps = QtWidgets.QCheckBox(tr("Open running apps"))
+        self.cb_checklist = QtWidgets.QCheckBox(tr("Show post-restore checklist"))
         self.cb_folder.setChecked(open_folder)
         self.cb_terminal.setChecked(open_terminal)
         self.cb_vscode.setChecked(open_vscode)
@@ -66,8 +68,9 @@ class RestorePreviewDialog(QtWidgets.QDialog):
         ]
         if self._profiles:
             profile_row = QtWidgets.QHBoxLayout()
-            profile_label = QtWidgets.QLabel("🧩 " + tr("Restore Profile"))
-            self.profile_combo = QtWidgets.QComboBox()
+            profile_label = QtWidgets.QLabel(tr("Restore Profile"))
+            self.profile_combo = NoScrollComboBox()
+            compact_combo(self.profile_combo, 10)
             for profile in self._profiles:
                 self.profile_combo.addItem(str(profile.get("name", "")), profile)
             idx = self.profile_combo.findText(selected_profile)
@@ -81,10 +84,8 @@ class RestorePreviewDialog(QtWidgets.QDialog):
 
         security_error = str(snap.get("_security_error", "") or "").strip()
         if security_error:
-            warning = QtWidgets.QLabel(
-                "Security warning: Sensitive fields could not be decrypted on this machine."
-            )
-            warning.setStyleSheet("color: #f59e0b; font-weight: 600;")
+            warning = QtWidgets.QLabel(tr("Security warning"))
+            warning.setObjectName("WarningLabel")
             warning.setWordWrap(True)
             options_layout.addWidget(warning)
 
@@ -101,43 +102,38 @@ class RestorePreviewDialog(QtWidgets.QDialog):
         )
         self.apps_list.setMaximumHeight(120)
         for app in running_apps:
-            label = f"  {app.get('name', '')}  •  {app.get('exe', '')}"
+            label = f"{app.get('name', '')}  ·  {app.get('exe', '')}"
             item = QtWidgets.QListWidgetItem(label)
             item.setFlags(item.flags() | QtCore.Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(
-                QtCore.Qt.CheckState.Checked
-                if open_running_apps
-                else QtCore.Qt.CheckState.Unchecked
-            )
+            # Preselected; the list is only active when app restore is on.
+            item.setCheckState(QtCore.Qt.CheckState.Checked)
             item.setData(QtCore.Qt.ItemDataRole.UserRole, app)
             self.apps_list.addItem(item)
 
         # Snapshot info display
         info = QtWidgets.QTextEdit()
         info.setReadOnly(True)
+        info.setMinimumHeight(160)
         info.setPlaceholderText(tr("Snapshot details"))
 
+        none = f"  {tr('None')}"
         todo_text = "\n".join([f"  {i + 1}. {t}" for i, t in enumerate(todos[:3]) if t])
         recent_text = "\n".join([f"  • {p}" for p in recent[:8]])
-        apps_text = "\n".join(
-            [
-                f"  • {p.get('name', '')}  →  {p.get('exe', '')}"
-                for p in running_apps[:6]
-            ]
-        )
 
-        info.setText(
-            f"📂 Root:\n  {root}\n\n"
-            f"📝 Note:\n  {note or '(none)'}\n\n"
-            f"📋 TODOs:\n{todo_text or '  (none)'}\n\n"
-            f"📁 Recent files ({len(recent)} total, showing top 8):\n{recent_text or '  (none)'}\n\n"
-            f"📱 Running apps ({len(running_apps)} total, showing top 6):\n{apps_text or '  (none)'}"
+        note_text = "\n".join(f"  {row}" for row in str(note or "").splitlines())
+        info.setPlainText(
+            f"{tr('Next actions')}\n{todo_text or none}\n\n"
+            f"{tr('Note')}\n{note_text or none}\n\n"
+            f"{tr('Root')}\n  {root}\n\n"
+            f"{tr('Recent files')} ({len(recent)})\n{recent_text or none}"
         )
 
         # Buttons
-        btn_restore = QtWidgets.QPushButton("▶ " + tr("Restore"))
+        btn_restore = QtWidgets.QPushButton(tr("Restore"))
         btn_restore.setProperty("primary", True)
+        btn_restore.setDefault(True)
         btn_cancel = QtWidgets.QPushButton(tr("Cancel"))
+        btn_cancel.setAutoDefault(False)
         btn_restore.clicked.connect(self.accept)
         btn_cancel.clicked.connect(self.reject)
 
@@ -147,24 +143,31 @@ class RestorePreviewDialog(QtWidgets.QDialog):
         btn_row.addWidget(btn_cancel)
         btn_row.addWidget(btn_restore)
 
-        # Main layout
+        # Main layout: the body scrolls, title and buttons stay visible.
+        body = QtWidgets.QWidget()
+        body_layout = QtWidgets.QVBoxLayout(body)
+        body_layout.setSpacing(10)
+        body_layout.setContentsMargins(0, 0, 4, 0)
+        body_layout.addWidget(options_group)
+
+        if running_apps:
+            apps_label = QtWidgets.QLabel(tr("Running apps to restore"))
+            apps_label.setObjectName("SubtitleLabel")
+            body_layout.addWidget(apps_label)
+            body_layout.addWidget(self.apps_list)
+        self.apps_list.setEnabled(self.cb_running_apps.isChecked())
+        self.cb_running_apps.toggled.connect(self.apps_list.setEnabled)
+
+        body_layout.addWidget(info, 1)
+
         layout = QtWidgets.QVBoxLayout(self)
-        layout.setSpacing(12)
+        layout.setSpacing(10)
         layout.setContentsMargins(20, 20, 20, 20)
         layout.addWidget(title)
         layout.addWidget(hint)
-        layout.addSpacing(8)
-        layout.addWidget(options_group)
-
-        if running_apps:
-            apps_label = QtWidgets.QLabel("📱 " + tr("Running apps to restore"))
-            apps_label.setObjectName("SubtitleLabel")
-            layout.addWidget(apps_label)
-            layout.addWidget(self.apps_list)
-
-        layout.addSpacing(8)
-        layout.addWidget(info, 1)
+        layout.addWidget(make_scrollable(body), 1)
         layout.addLayout(btn_row)
+        fit_to_screen(self, 700, 720)
 
     def _apply_selected_profile(self, row: int) -> None:
         if not self.profile_combo:
@@ -213,10 +216,9 @@ class ChecklistDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.setWindowTitle(tr("Checklist"))
         self.setModal(True)
-        self.setMinimumWidth(480)
-        self.setMinimumHeight(320)
+        self.setMinimumSize(440, 320)
 
-        title = QtWidgets.QLabel("✅ " + tr("Post-restore checklist"))
+        title = QtWidgets.QLabel(tr("Post-restore checklist"))
         title.setObjectName("TitleLabel")
 
         hint = QtWidgets.QLabel(tr("Checklist hint"))
@@ -228,12 +230,14 @@ class ChecklistDialog(QtWidgets.QDialog):
         )
         for i, t in enumerate(todos):
             if t:  # Skip empty todos
-                it = QtWidgets.QListWidgetItem(f"  {i + 1}. {t}")
+                it = QtWidgets.QListWidgetItem(f"{i + 1}. {t}")
                 it.setFlags(it.flags() | QtCore.Qt.ItemFlag.ItemIsUserCheckable)
                 it.setCheckState(QtCore.Qt.CheckState.Unchecked)
                 self.listw.addItem(it)
 
-        btn_ok = QtWidgets.QPushButton("✓ " + tr("Done"))
+        self.listw.setWordWrap(True)
+
+        btn_ok = QtWidgets.QPushButton(tr("Done"))
         btn_ok.setProperty("primary", True)
         btn_ok.clicked.connect(self.accept)
 

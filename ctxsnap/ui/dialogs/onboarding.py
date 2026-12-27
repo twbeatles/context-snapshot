@@ -5,6 +5,7 @@ from typing import List
 from PySide6 import QtCore, QtWidgets
 
 from ctxsnap.i18n import tr
+from ctxsnap.ui.common import fit_to_screen
 
 
 class OnboardingDialog(QtWidgets.QDialog):
@@ -18,10 +19,11 @@ class OnboardingDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.setWindowTitle(tr("Welcome to CtxSnap"))
         self.setModal(True)
-        self.setMinimumSize(760, 560)
+        self.setMinimumSize(560, 420)
+        fit_to_screen(self, 720, 540)
 
         # Header section
-        header = QtWidgets.QLabel("🚀 " + tr("Welcome to CtxSnap"))
+        header = QtWidgets.QLabel(tr("Welcome to CtxSnap"))
         header.setObjectName("TitleLabel")
         header.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
 
@@ -39,10 +41,10 @@ class OnboardingDialog(QtWidgets.QDialog):
         self._build_pages()
 
         # Navigation buttons with modern styling
-        self.btn_back = QtWidgets.QPushButton("← " + tr("Back"))
-        self.btn_next = QtWidgets.QPushButton(tr("Next") + " →")
+        self.btn_back = QtWidgets.QPushButton(tr("Back"))
+        self.btn_next = QtWidgets.QPushButton(tr("Next"))
         self.btn_next.setProperty("primary", True)
-        self.btn_finish = QtWidgets.QPushButton("✓ " + tr("Finish"))
+        self.btn_finish = QtWidgets.QPushButton(tr("Finish"))
         self.btn_finish.setProperty("primary", True)
 
         self.btn_back.clicked.connect(self._back)
@@ -69,30 +71,16 @@ class OnboardingDialog(QtWidgets.QDialog):
 
         self._sync_buttons()
 
-    def _mk_page(self, title: str, body_html: str, icon: str = "") -> QtWidgets.QWidget:
+    def _mk_page(self, title: str, body_html: str) -> QtWidgets.QWidget:
         w = QtWidgets.QWidget()
 
-        # Title with optional icon
-        title_text = f"{icon} {title}" if icon else title
-        t = QtWidgets.QLabel(title_text)
+        t = QtWidgets.QLabel(title)
         t.setObjectName("SubtitleLabel")
         t.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
 
         b = QtWidgets.QTextBrowser()
         b.setOpenExternalLinks(False)
-        b.setHtml(f"""
-            <div style="padding: 16px; line-height: 1.6; font-size: 14px; color: #f0f0f5;">
-                {body_html}
-            </div>
-        """)
-        b.setStyleSheet("""
-            QTextBrowser { 
-                background: rgba(26, 26, 36, 0.6); 
-                border: 1px solid rgba(42, 42, 64, 0.5); 
-                border-radius: 12px; 
-                padding: 12px;
-            }
-        """)
+        b.setHtml(f'<div style="line-height: 1.6; font-size: 14px;">{body_html}</div>')
 
         lay = QtWidgets.QVBoxLayout(w)
         lay.setSpacing(12)
@@ -104,22 +92,18 @@ class OnboardingDialog(QtWidgets.QDialog):
         p1 = self._mk_page(
             tr("Onboarding p1 title"),
             tr("Onboarding p1 body"),
-            "📸",
         )
         p2 = self._mk_page(
             tr("Onboarding p2 title"),
             tr("Onboarding p2 body"),
-            "⚡",
         )
         p3 = self._mk_page(
             tr("Onboarding p3 title"),
             tr("Onboarding p3 body"),
-            "🔄",
         )
         p4 = self._mk_page(
             tr("Onboarding p4 title"),
             tr("Onboarding p4 body"),
-            "⚙️",
         )
         for p in [p1, p2, p3, p4]:
             self.pages.append(p)

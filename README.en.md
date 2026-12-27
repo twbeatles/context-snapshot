@@ -121,36 +121,25 @@ python ctxsnap_win.py
 ### 📊 UI Layout
 
 ```
-┌────────────────────────────────────────────────────────────┐
-│ CtxSnap                                        [─] [□] [×] │
-├────────────────────────────────────────────────────────────┤
-│  🔍 Search...                   [Tags ▼] [Sort ▼] [+ New]  │
-├─────────────────────────┬──────────────────────────────────┤
-│                         │                                  │
-│  📁 feature/auth work   │  📋 Details                       │
-│     2024-01-15 14:30    │                                  │
-│     work, dev           │  Title: feature/auth work         │
-│                         │  Root: C:\Projects\my-app         │
-│  📁 API integration     │                                  │
-│     2024-01-14 16:22    │  📝 Note                          │
-│     work                │  Working on login feature...      │
-│                         │                                  │
-│  📁 Document cleanup    │  ✅ TODO                          │
-│     2024-01-13 09:15    │  1. Complete API integration      │
-│     personal            │  2. Write test cases              │
-│                         │  3. Submit PR                     │
-│  [< Prev] [1/5] [Next >]│                                  │
-│                         │  📂 Recent Files (5)              │
-│                         │  • src/auth.py                   │
-│                         │  • tests/test_auth.py            │
-│                         │                                  │
-│                         │  ⚙️ Processes (3)                 │
-│                         │  • code.exe                      │
-│                         │  • chrome.exe                    │
-│                         │                                  │
-│                         │  [Restore] [Edit] [Delete] [Compare] │
-└─────────────────────────┴──────────────────────────────────┘
+┌───────────────────────────────────────────────────────────────┐
+│ File  Tools  Help                                             │
+├──────────────────────┬────────────────────────────────────────┤
+│ [Search] [Tags]      │ feature/auth work                      │
+│ [All time] [Newest]  │ 2024-01-15 14:30 · Pinned · #work      │
+│ □ Pinned □ Archived  │ C:\Projects\my-app                     │
+│                      │ ┌────────────────────────────────────┐ │
+│ feature/auth work    │ │ Next actions  1. 2. 3.             │ │
+│ 2024-01-15 · my-app  │ │ Note / files / apps / processes    │ │
+│ Pinned #work         │ └────────────────────────────────────┘ │
+│                      │                                        │
+│ [New][Quick][Settings] │ [Folder][VSCode]  [More][Edit][Restore] │
+└──────────────────────┴────────────────────────────────────────┘
 ```
+
+- **More** menu: pin, archive, compare, restore last, delete
+- **Right-click** a list item: restore, edit, pin, archive, open folder/VSCode, delete
+- Shortcuts: `Ctrl+N` new, `Ctrl+E` edit, `Ctrl+R` restore, `Ctrl+P` pin, `Ctrl+F` search, `Ctrl+,` settings, `Esc` clear search
+- `Enter` (restore) and `Delete` work **only while the list has focus**.
 
 ---
 
@@ -184,8 +173,8 @@ When new settings are created or reset under Korean, the default tags are `업�
 Pin important snapshots to the top.
 
 1. Select a snapshot
-2. Right-click → **Pin** or click the pin icon in the detail panel
-3. Pinned snapshots appear at the top with a 📌 icon
+2. Right-click → **Pin**, **More** → **Pin**, or press `Ctrl+P`
+3. Pinned snapshots are labelled `Pinned` and come first when sorted by **Pinned first**
 
 ---
 
@@ -249,12 +238,10 @@ Automatically create snapshots without manual saving.
 Compare differences between two snapshots.
 
 1. Select the first snapshot
-2. Hold `Ctrl` and select the second snapshot
-3. Click **Compare** button
-4. View comparison results:
-   - Added items (green)
-   - Removed items (red)
-   - Changed items (yellow)
+2. **More** → **Compare Snapshots** (or the **Tools** menu)
+3. The result updates as you pick A and B:
+   - Lines only in A: red (−)
+   - Lines only in B: green (+)
 
 ---
 
@@ -327,7 +314,9 @@ CtxSnap resides in the system tray.
 
 ## Settings
 
-### General Tab
+Settings are split into `General / Restore / Hotkey / Tags / Template / Auto snapshot / Search & scan / Backup / Advanced`.
+
+### General, Search & scan and Auto snapshot Tabs
 
 | Setting | Description | Default |
 |---------|-------------|---------|
@@ -338,7 +327,7 @@ CtxSnap resides in the system tray.
 | Auto Snapshot Interval | Minutes, 0=disabled | `0` |
 | Git Change Detection | Auto-save on Git changes | `false` |
 
-### Developer/Sync/Security/Search (inside General tab)
+### Advanced Tab (developer features, sync, security)
 
 | Setting | Description | Default |
 |---------|-------------|---------|
@@ -357,11 +346,12 @@ CtxSnap resides in the system tray.
 
 ### Current Behavior Notes
 
+- Sync, security and restore-profile settings stay disabled until the feature is enabled.
 - `Default Root` is now an explicit Settings > General value. Saving or editing snapshots no longer overwrites it automatically.
 - Saved queries can be applied directly from the dropdown next to the main search box.
 - DPAPI-protected snapshots no longer write decrypted sensitive text into `index.json` `search_blob`. Free-text search falls back to runtime decryption only.
 - When decryption fails, the detail panel and restore preview show a warning instead of failing silently.
-- After enabling security, use Settings > Security > `Encrypt existing snapshots` to manually encrypt existing plaintext snapshots. A safety backup is created first.
+- After enabling security, use Settings > Advanced > `Encrypt existing snapshots` to manually encrypt existing plaintext snapshots. A safety backup is created first.
 - Snapshot deletion propagates through sync via a `30-day tombstone`, preventing stale remote copies from being resurrected.
 - `Export Selected Snapshot` and `Export Weekly Report` now require choosing `Full export` or `Redacted export` whenever sensitive data is present or decryption has failed. `Redacted export` removes note/TODO/process/app data plus root, workspace, recent files, and Git state.
 - Sync conflicts preserve both local and remote payloads in `sync_conflicts.json` and can be inspected from Tools > Sync Conflicts. Remote changes are not automatically overwritten by the local winner when a conflict is detected.
@@ -454,7 +444,7 @@ pip install pyinstaller
 # Run build
 python -m PyInstaller ctxsnap_win.spec
 
-# Result: dist\CtxSnap\CtxSnap.exe
+# Result: dist\CtxSnap.exe
 ```
 
 ### Build Installer (Inno Setup)
@@ -525,7 +515,7 @@ python -m PyInstaller ctxsnap_win.spec
 
 **Solution:**
 1. Settings → Backup tab
-2. **Restore Defaults** resets settings only.
+2. **Reset all settings** resets settings only.
 3. To remove everything including snapshots, delete `%APPDATA%\ctxsnap` manually.
 
 ---

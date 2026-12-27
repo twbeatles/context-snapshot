@@ -19,28 +19,35 @@ class MainWindowListViewSection:
         parent_widget = cast(QtWidgets.QWidget, self)
         parent_obj = cast(QtCore.QObject, self)
         menu = QtWidgets.QMenu(parent_widget)
-        clear_action = QtGui.QAction("All tags", parent_obj)
+        clear_action = QtGui.QAction(tr("All tags"), parent_obj)
         clear_action.triggered.connect(self._clear_tag_filter)
         menu.addAction(clear_action)
         menu.addSeparator()
         tags = self.settings.get("tags", DEFAULT_TAGS)
         self.selected_tags.intersection_update(tags)
         for tag in tags:
-            action = QtGui.QAction(tag, parent_obj)
+            action = QtGui.QAction(str(tag).replace("&", "&&"), parent_obj)
+            action.setData(tag)
             action.setCheckable(True)
             action.setChecked(tag in self.selected_tags)
             action.triggered.connect(self._toggle_tag_filter)
             menu.addAction(action)
         self.tag_filter_btn.setMenu(menu)
+        self._update_tag_button()
+
+    def _update_tag_button(self) -> None:
+        count = len(self.selected_tags)
+        self.tag_filter_btn.setText(f"{tr('Tags')} ({count})" if count else tr("Tags"))
 
     def _toggle_tag_filter(self) -> None:
         action = self.sender()
         if isinstance(action, QtGui.QAction):
-            tag = action.text()
+            tag = str(action.data())
             if action.isChecked():
                 self.selected_tags.add(tag)
             else:
                 self.selected_tags.discard(tag)
+        self._update_tag_button()
         self._reset_pagination_and_refresh()
 
     def _clear_tag_filter(self) -> None:
@@ -59,7 +66,10 @@ class MainWindowListViewSection:
     def _update_pagination_controls(self) -> None:
         self.page_prev_btn.setEnabled(self._current_page > 1)
         self.page_next_btn.setEnabled(self._current_page < self._total_pages)
-        self.page_label.setText(f"Page {self._current_page} / {self._total_pages}")
+        self.page_label.setText(f"{self._current_page} / {self._total_pages}")
+        paged = self._total_pages > 1
+        for widget in (self.page_prev_btn, self.page_label, self.page_next_btn):
+            widget.setVisible(paged)
 
     def _prev_page(self) -> None:
         if self._current_page > 1:
@@ -101,13 +111,9 @@ class MainWindowListViewSection:
         )
 
         if sort_mode == "pinned":
-            items.sort(
-                key=lambda x: (
-                    not bool(x.get("pinned", False)),
-                    x.get("created_at", ""),
-                ),
-                reverse=False,
-            )
+            # Stable two-pass sort: newest first inside each group.
+            items.sort(key=lambda x: x.get("created_at", ""), reverse=True)
+            items.sort(key=lambda x: not bool(x.get("pinned", False)))
         elif sort_mode == "oldest":
             items.sort(key=lambda x: x.get("created_at", ""))
         elif sort_mode == "title":
@@ -162,21 +168,27 @@ class MainWindowListViewSection:
             self._current_page = self._total_pages
         start = (self._current_page - 1) * page_size
         end = start + page_size
-        self.list_model.set_items(view_items[start:end])
-        if hasattr(self, "result_label"):
-            total_all = len(self.index.get("snapshots", []))
-            showing = len(view_items[start:end])
-            self.result_label.setText(
-                f"{tr('Storage:')} {showing} / {len(view_items)} (Total {total_all})"
-            )
+        previous_id = self.selected_id()
+        page_items = view_items[start:end]
+        self.list_model.set_items(page_items)
+        total_all = len(self.index.get("snapshots", []))
+        key = "Snapshot count" if total == total_all else "Filtered count"
+        self.result_label.setText(tr(key).format(count=total, total=total_all))
         self._update_pagination_controls()
 
-        # Toggle Empty State
-        if hasattr(self, "list_stack") and hasattr(self, "empty_state"):
-            if not view_items:
-                self.list_stack.setCurrentWidget(self.empty_state)
-            else:
-                self.list_stack.setCurrentWidget(self.listw)
+        if page_items:
+            self.list_stack.setCurrentWidget(self.listw)
+            row = max(0, self.list_model.row_for_id(previous_id or ""))
+            self.listw.setCurrentIndex(self.list_model.index(row, 0))
+        else:
+            self._update_empty_state()
+            self.list_stack.setCurrentWidget(self.empty_state)
+            self.on_select(QtCore.QModelIndex(), QtCore.QModelIndex())
+
+    def select_snapshot(self, sid: str) -> None:
+        row = self.list_model.row_for_id(sid)
+        if row >= 0:
+            self.listw.setCurrentIndex(self.list_model.index(row, 0))
 
     def selected_id(self) -> Optional[str]:
         idx = self.listw.currentIndex()

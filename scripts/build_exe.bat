@@ -11,5 +11,5 @@ pip install -r requirements.txt
 pyinstaller --noconfirm --clean ctxsnap_win.spec
 
 echo.
-echo Build complete. See dist\CtxSnap\CtxSnap.exe
+echo Build complete. See dist\CtxSnap.exe
 pause

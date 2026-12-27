@@ -24,7 +24,9 @@ from ctxsnap.app_storage import (
 from ctxsnap.constants import DEFAULT_TAGS
 from ctxsnap.core.logging import get_logger
 from ctxsnap.i18n import tr
+from ctxsnap.ui.common import format_timestamp
 from ctxsnap.ui.dialogs.snapshot import EditSnapshotDialog, SnapshotDialog
+from ctxsnap.ui.styles import COLORS
 from ctxsnap.utils import (
     build_search_blob,
     git_state_details,
@@ -269,104 +271,92 @@ class MainWindowSnapshotCrudSection:
     def on_select(
         self, current: QtCore.QModelIndex, previous: QtCore.QModelIndex
     ) -> None:
-        if not current.isValid():
-            self.detail_title.setText(tr("No snapshot selected"))
-            self.detail_meta.setText("")
-            self.detail.setText(tr("Select a snapshot to see details."))
-            return
-        sid = self.selected_id()
-        if not sid:
-            return
-        snap = self.load_snapshot(sid)
+        sid = self.selected_id() if current.isValid() else None
+        snap = self.load_snapshot(sid) if sid else None
+        self._sync_action_state(snap)
         if not snap:
-            self.detail_title.setText("Snapshot file missing")
+            self.detail_title.setText(
+                tr("Snapshot file missing") if sid else tr("No snapshot selected")
+            )
             self.detail_meta.setText("")
-            self.detail.setText("")
+            self.detail.clear()
             return
 
         self.detail_title.setText(str(snap.get("title", sid)))
-        tags = snap.get("tags", [])
-        pinned = "📌" if bool(snap.get("pinned", False)) else ""
-        archived = "🗄️ " if bool(snap.get("archived", False)) else ""
-        ws = str(snap.get("vscode_workspace", "") or "")
-        security_error = str(snap.get("_security_error", "") or "").strip()
-        ws_line = f"  •  workspace: {ws}" if ws else ""
-        tag_line = f"  •  tags: {', '.join(str(tag) for tag in tags)}" if tags else ""
-        security_line = "  •  [Security Warning]" if security_error else ""
-        self.detail_meta.setText(
-            f"{archived}{pinned}{snap.get('created_at', '')}  •  {snap.get('root', '')}{ws_line}{tag_line}{security_line}"
-        )
+        self.detail_meta.setText(self._detail_meta_text(snap))
+        self.detail.setHtml(self._detail_html(snap))
 
-        todos = snap.get("todos", [])
+    @staticmethod
+    def _detail_meta_text(snap: Dict[str, Any]) -> str:
+        first = [format_timestamp(snap.get("created_at", ""))]
+        if snap.get("pinned"):
+            first.append(tr("Pinned badge"))
+        if snap.get("archived"):
+            first.append(tr("Archived badge"))
+        first.extend(f"#{tag}" for tag in (snap.get("tags") or []))
+        lines = ["  ·  ".join(first), str(snap.get("root", ""))]
+        workspace = str(snap.get("vscode_workspace", "") or "")
+        if workspace:
+            lines.append(f"{tr('Workspace')}: {workspace}")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _detail_html(snap: Dict[str, Any]) -> str:
+        muted = COLORS["text_secondary"]
+        none = f"<p style='color:{muted};'>{html.escape(tr('None'))}</p>"
+
+        def bullets(rows: List[str], tag: str = "ul") -> str:
+            return (
+                f"<{tag}>{''.join(f'<li>{r}</li>' for r in rows)}</{tag}>"
+                if rows
+                else none
+            )
+
+        def apps(entries: List[Any]) -> str:
+            return bullets(
+                [
+                    f"<b>{html.escape(str(p.get('name', '')))}</b> "
+                    f"<span style='color:{muted};'>"
+                    f"{html.escape(str(p.get('exe', '')))}</span>"
+                    for p in entries[:20]
+                    if isinstance(p, dict)
+                ]
+            )
+
+        note = str(snap.get("note", "") or "")
+        todos = [str(t) for t in snap.get("todos", []) if str(t).strip()]
         recent = snap.get("recent_files", [])
         proc = snap.get("processes", [])
-        running_apps = snap.get("running_apps", [])
-        security_html = ""
+        running = snap.get("running_apps", [])
+
+        parts = [
+            "<style>"
+            f"h3 {{ color: {COLORS['accent_text']}; font-size: 13px; "
+            "margin-top: 14px; margin-bottom: 4px; }"
+            "li { margin-bottom: 3px; }"
+            "</style>"
+        ]
+        security_error = str(snap.get("_security_error", "") or "").strip()
         if security_error:
-            security_html = (
-                "<p style='color:#f59e0b; font-weight:600;'>Security warning: "
-                "Sensitive fields could not be decrypted on this machine.</p>"
-                f"<p style='color:#9ca3af;'>{html.escape(security_error)}</p>"
+            parts.append(
+                f"<p style='color:{COLORS['warning']}; font-weight:600;'>"
+                f"{html.escape(tr('Security warning'))}</p>"
+                f"<p style='color:{muted};'>{html.escape(security_error)}</p>"
             )
-
-        note_content = str(snap.get("note", "") or "(none)")
-        todos_html = (
-            "".join(
-                [f"<li>{html.escape(str(t))}</li>" for t in todos if str(t).strip()]
-            )
-            or "(no todos)"
+        # Next actions first: they answer "where was I?".
+        parts.append(f"<h3>{html.escape(tr('Next actions'))}</h3>")
+        parts.append(bullets([html.escape(t) for t in todos], "ol"))
+        parts.append(f"<h3>{html.escape(tr('Note'))}</h3>")
+        parts.append(
+            f"<p>{html.escape(note).replace(chr(10), '<br>')}</p>" if note else none
         )
-        recent_html = (
-            "".join([f"<li>{html.escape(str(p))}</li>" for p in recent[:12]])
-            or "<li>(none)</li>"
-        )
-        proc_html = (
-            "".join(
-                [
-                    f"<li><b>{html.escape(str(p.get('name', '')))}</b> "
-                    f"<span style='color:gray;'>{html.escape(str(p.get('exe', '')))}</span></li>"
-                    for p in proc[:20]
-                    if isinstance(p, dict)
-                ]
-            )
-            or "<li>(none)</li>"
-        )
-        apps_html = (
-            "".join(
-                [
-                    f"<li><b>{html.escape(str(p.get('name', '')))}</b> "
-                    f"<span style='color:gray;'>{html.escape(str(p.get('exe', '')))}</span></li>"
-                    for p in running_apps[:20]
-                    if isinstance(p, dict)
-                ]
-            )
-            or "<li>(none)</li>"
-        )
-
-        html_text = f"""
-        <style>
-            h3 {{ color: #a78bfa; margin-bottom: 2px; margin-top: 14px; font-size: 14px; }}
-            ul {{ margin-top: 2px; margin-bottom: 6px; padding-left: 20px; }}
-            li {{ margin-top: 2px; }}
-            p {{ margin-top: 2px; margin-bottom: 6px; }}
-        </style>
-        {security_html}
-        <h3>📝 NOTE</h3>
-        <p>{html.escape(note_content)}</p>
-        
-        <h3>✅ TODOs</h3>
-        <ul>{todos_html}</ul>
-        
-        <h3>📂 Recent files (top 12)</h3>
-        <ul>{recent_html}</ul>
-        
-        <h3>⚙️ Processes (filtered, {len(proc)})</h3>
-        <ul>{proc_html}</ul>
-        
-        <h3>💻 Running apps (taskbar, {len(running_apps)})</h3>
-        <ul>{apps_html}</ul>
-        """
-        self.detail.setHtml(html_text)
+        parts.append(f"<h3>{html.escape(tr('Recent files'))} ({len(recent)})</h3>")
+        parts.append(bullets([html.escape(str(p)) for p in recent[:12]]))
+        parts.append(f"<h3>{html.escape(tr('Running apps'))} ({len(running)})</h3>")
+        parts.append(apps(running))
+        parts.append(f"<h3>{html.escape(tr('Processes'))} ({len(proc)})</h3>")
+        parts.append(apps(proc))
+        return "".join(parts)
 
     # ----- actions -----
     def edit_selected(self) -> None:
@@ -471,13 +461,12 @@ class MainWindowSnapshotCrudSection:
             QtWidgets.QMessageBox.warning(
                 self._parent_widget(self),
                 tr("Error"),
-                f"Failed to update snapshot: {sid}",
+                tr("Failed to update snapshot") + f": {sid}",
             )
             return
 
-        # Refresh UI
+        # Refresh UI (keeps the selection and re-renders the detail panel)
         self.refresh_list(reset_page=False)
-        self.on_select(self.listw.currentIndex(), QtCore.QModelIndex())
 
     def new_snapshot(self) -> None:
         dlg = SnapshotDialog(
@@ -542,7 +531,7 @@ class MainWindowSnapshotCrudSection:
         git_state_data: Optional[Dict[str, str]] = None,
         auto_fingerprint: str = "",
         check_duplicate: bool = True,
-        status_prefix: str = "Saved snapshot",
+        status_key: str = "Snapshot Created",
     ) -> None:
         root_path = Path(root).resolve()
 
@@ -630,15 +619,14 @@ class MainWindowSnapshotCrudSection:
             QtWidgets.QMessageBox.warning(
                 self._parent_widget(self),
                 tr("Error"),
-                f"Failed to save snapshot: {sid}",
+                tr("Failed to save snapshot") + f": {sid}",
             )
             return
         if capture_recent and background_recent:
             self._start_recent_files_scan(sid, root_path)
         self._reset_pagination_and_refresh()
-        if self.list_model.rowCount() > 0:
-            self.listw.setCurrentIndex(self.list_model.index(0, 0))
-        self.statusBar().showMessage(f"{status_prefix}: {sid}", 3500)
+        self.select_snapshot(sid)
+        self.statusBar().showMessage(f"{tr(status_key)}: {title}", 3500)
 
     def _update_snapshot_meta(
         self,
@@ -696,7 +684,7 @@ class MainWindowSnapshotCrudSection:
             QtWidgets.QMessageBox.warning(
                 self._parent_widget(self),
                 tr("Error"),
-                f"Failed to update snapshot metadata: {sid}",
+                tr("Failed to update snapshot") + f": {sid}",
             )
 
     def toggle_pin(self) -> None:
@@ -709,7 +697,9 @@ class MainWindowSnapshotCrudSection:
         new_state = not bool(snap.get("pinned", False))
         self._update_snapshot_meta(sid, pinned=new_state)
         self.refresh_list(reset_page=False)
-        self.statusBar().showMessage("Pinned." if new_state else "Unpinned.", 2000)
+        self.statusBar().showMessage(
+            tr("Pinned done") if new_state else tr("Unpinned done"), 2000
+        )
 
     def toggle_archive(self) -> None:
         sid = self.selected_id()
@@ -721,18 +711,24 @@ class MainWindowSnapshotCrudSection:
         new_state = not bool(snap.get("archived", False))
         self._update_snapshot_meta(sid, archived=new_state)
         self._reset_pagination_and_refresh()
-        self.statusBar().showMessage("Archived." if new_state else "Unarchived.", 2000)
+        self.statusBar().showMessage(
+            tr("Archived done") if new_state else tr("Unarchived done"), 2000
+        )
 
     def delete_selected(self) -> None:
         sid = self.selected_id()
         if not sid:
             return
+        item = next(
+            (x for x in self.index.get("snapshots", []) if x.get("id") == sid), {}
+        )
         r = QtWidgets.QMessageBox.question(
             self._parent_widget(self),
             tr("Delete snapshot?"),
-            tr("Delete confirm msg"),
+            f"{item.get('title', sid)}\n\n{tr('Delete confirm msg')}",
             QtWidgets.QMessageBox.StandardButton.Yes
             | QtWidgets.QMessageBox.StandardButton.No,
+            QtWidgets.QMessageBox.StandardButton.No,
         )
         if r != QtWidgets.QMessageBox.StandardButton.Yes:
             return
@@ -757,12 +753,8 @@ class MainWindowSnapshotCrudSection:
             QtWidgets.QMessageBox.warning(
                 self._parent_widget(self),
                 tr("Error"),
-                "Failed to save index after delete.",
+                tr("Failed to save index"),
             )
             return
         self._reset_pagination_and_refresh()
-        if self.list_model.rowCount() > 0:
-            self.listw.setCurrentIndex(self.list_model.index(0, 0))
-        else:
-            self.on_select(QtCore.QModelIndex(), QtCore.QModelIndex())
         self.statusBar().showMessage(tr("Deleted"), 2000)

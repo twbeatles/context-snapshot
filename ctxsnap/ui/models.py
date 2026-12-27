@@ -1,12 +1,38 @@
 from __future__ import annotations
 
+from pathlib import PureWindowsPath
 from typing import Any, Dict, List, Optional, cast
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from ctxsnap.i18n import tr
+from ctxsnap.ui.common import format_timestamp
+from ctxsnap.ui.styles import COLORS
+
+ITEM_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 1
+
+_PAD_X = 12
+_PAD_Y = 9
+_GAP = 4
+
 
 class SnapshotItemDelegate(QtWidgets.QStyledItemDelegate):
-    """HTML을 지원하는 QListView 커스텀 카드 델리게이트"""
+    """Three-line snapshot row: title, folder and time, state and tags.
+
+    Text is painted directly so user input is never interpreted as markup, and
+    every line elides to the available width.
+    """
+
+    @staticmethod
+    def _fonts(
+        base: QtGui.QFont,
+    ) -> tuple[QtGui.QFont, QtGui.QFont]:
+        title = QtGui.QFont(base)
+        title.setPixelSize(14)
+        title.setWeight(QtGui.QFont.Weight.DemiBold)
+        small = QtGui.QFont(base)
+        small.setPixelSize(12)
+        return title, small
 
     def paint(
         self,
@@ -17,14 +43,12 @@ class SnapshotItemDelegate(QtWidgets.QStyledItemDelegate):
         options = QtWidgets.QStyleOptionViewItem(option)
         self.initStyleOption(options, index)
         options_any = cast(Any, options)
-
-        # 기본 배경 및 선택 효과 그리기 (CSS 스타일 유지)
         style = (
             options_any.widget.style()
             if options_any.widget
             else QtWidgets.QApplication.style()
         )
-        options_any.text = ""  # 기본 텍스트 렌더링 방지
+        options_any.text = ""
         style.drawControl(
             QtWidgets.QStyle.ControlElement.CE_ItemViewItem,
             options,
@@ -32,23 +56,65 @@ class SnapshotItemDelegate(QtWidgets.QStyledItemDelegate):
             options_any.widget,
         )
 
+        item: Dict[str, Any] = index.data(ITEM_ROLE) or {}
+        title_font, small_font = self._fonts(options_any.font)
+        title_metrics = QtGui.QFontMetrics(title_font)
+        small_metrics = QtGui.QFontMetrics(small_font)
+        rect = options_any.rect.adjusted(_PAD_X, _PAD_Y, -_PAD_X, -_PAD_Y)
+
         painter.save()
 
-        # HTML 텍스트 문서 생성
-        doc = QtGui.QTextDocument()
-        doc.setDefaultFont(options_any.font)
-        doc.setHtml(str(index.data(QtCore.Qt.ItemDataRole.DisplayRole) or ""))
-        doc.setTextWidth(float(options_any.rect.width()))
+        def line(
+            top: int,
+            font: QtGui.QFont,
+            metrics: QtGui.QFontMetrics,
+            color: str,
+            text: str,
+            mode: QtCore.Qt.TextElideMode = QtCore.Qt.TextElideMode.ElideRight,
+        ) -> int:
+            painter.setFont(font)
+            painter.setPen(QtGui.QColor(color))
+            painter.drawText(
+                QtCore.QRect(rect.left(), top, rect.width(), metrics.height()),
+                int(
+                    QtCore.Qt.AlignmentFlag.AlignLeft
+                    | QtCore.Qt.AlignmentFlag.AlignVCenter
+                ),
+                metrics.elidedText(text, mode, rect.width()),
+            )
+            return top + metrics.height() + _GAP
 
-        # 렌더링 위치 설정
-        painter.translate(options_any.rect.left(), options_any.rect.top())
-        clip = QtCore.QRectF(
-            0.0,
-            0.0,
-            float(options_any.rect.width()),
-            float(options_any.rect.height()),
+        top = line(
+            rect.top(),
+            title_font,
+            title_metrics,
+            COLORS["text"],
+            str(item.get("title", "")),
         )
-        doc.drawContents(painter, clip)
+
+        root = str(item.get("root", ""))
+        folder = PureWindowsPath(root).name or root
+        meta = "  ·  ".join(
+            part
+            for part in (format_timestamp(item.get("created_at", "")), folder)
+            if part
+        )
+        top = line(
+            top,
+            small_font,
+            small_metrics,
+            COLORS["text_secondary"],
+            meta,
+            QtCore.Qt.TextElideMode.ElideMiddle,
+        )
+
+        labels = []
+        if item.get("pinned"):
+            labels.append(tr("Pinned badge"))
+        if item.get("archived"):
+            labels.append(tr("Archived badge"))
+        labels.extend(f"#{tag}" for tag in (item.get("tags") or []))
+        line(top, small_font, small_metrics, COLORS["accent_text"], "  ".join(labels))
 
         painter.restore()
 
@@ -57,29 +123,25 @@ class SnapshotItemDelegate(QtWidgets.QStyledItemDelegate):
         option: QtWidgets.QStyleOptionViewItem,
         index: QtCore.QModelIndex | QtCore.QPersistentModelIndex,
     ) -> QtCore.QSize:
-        options = QtWidgets.QStyleOptionViewItem(option)
-        self.initStyleOption(options, index)
-        options_any = cast(Any, options)
-
-        doc = QtGui.QTextDocument()
-        doc.setDefaultFont(options_any.font)
-        doc.setHtml(str(index.data(QtCore.Qt.ItemDataRole.DisplayRole) or ""))
-        rect_width = int(options_any.rect.width())
-        doc.setTextWidth(float(rect_width if rect_width > 0 else 300))
-
-        return QtCore.QSize(int(doc.idealWidth()), int(doc.size().height()))
+        title_font, small_font = self._fonts(cast(Any, option).font)
+        height = (
+            QtGui.QFontMetrics(title_font).height()
+            + 2 * QtGui.QFontMetrics(small_font).height()
+            + 2 * _GAP
+            + 2 * _PAD_Y
+        )
+        # Width follows the viewport; lines elide instead of scrolling sideways.
+        return QtCore.QSize(0, height)
 
 
 class SnapshotListModel(QtCore.QAbstractListModel):
     def __init__(self, parent: Optional[QtCore.QObject] = None) -> None:
         super().__init__(parent)
         self._items: List[Dict[str, Any]] = []
-        self._display_cache: Dict[str, str] = {}
 
     def set_items(self, items: List[Dict[str, Any]]) -> None:
         self.beginResetModel()
         self._items = items
-        self._display_cache.clear()
         self.endResetModel()
 
     def rowCount(
@@ -99,6 +161,12 @@ class SnapshotListModel(QtCore.QAbstractListModel):
             return None
         return str(self._items[row].get("id") or "")
 
+    def row_for_id(self, sid: str) -> int:
+        for row, item in enumerate(self._items):
+            if str(item.get("id") or "") == sid:
+                return row
+        return -1
+
     def data(
         self,
         index: QtCore.QModelIndex | QtCore.QPersistentModelIndex,
@@ -111,38 +179,16 @@ class SnapshotListModel(QtCore.QAbstractListModel):
             return None
 
         item = self._items[row]
-        sid = str(item.get("id") or "")
         if role == int(QtCore.Qt.ItemDataRole.DisplayRole):
-            cached = self._display_cache.get(sid)
-            if cached is not None:
-                return cached
-            title = item.get("title", "")
-            root = item.get("root", "")
-            created = item.get("created_at", "")
-            tags = item.get("tags", []) or []
-            pin = "📌&nbsp;" if bool(item.get("pinned", False)) else ""
-            archived = "🗄️&nbsp;" if bool(item.get("archived", False)) else ""
-
-            # 태그 배지 HTML 디자인
-            tag_html = ""
-            for tag in tags:
-                tag_html += f'<span style="background-color: #2a2a40; color: #a78bfa; padding: 2px 6px; border-radius: 4px; font-size: 11px;">{tag}</span>&nbsp;'
-
-            # 메인 타이틀
-            title_html = f'<span style="font-size: 14px; font-weight: bold; color: #f0f0f5;">{title}</span>'
-
-            # 하위 정보
-            sub_html = f'<span style="font-size: 12px; color: #9090a8;">{root} &bull; {created}</span>'
-
-            html = f"{pin}{archived}{tag_html}<br>{title_html}<br>{sub_html}"
-
-            self._display_cache[sid] = html
-            return html
-
+            # Plain text: used by screen readers and keyboard type-ahead.
+            return str(item.get("title", ""))
+        if role == int(QtCore.Qt.ItemDataRole.ToolTipRole):
+            title = str(item.get("title", ""))
+            root = str(item.get("root", ""))
+            # Leading newline-joined plain text; Qt only treats tags as rich text.
+            return f"{title}\n{root}".replace("<", "‹").replace(">", "›")
         if role == int(QtCore.Qt.ItemDataRole.UserRole):
-            return sid
-
-        if role == int(QtCore.Qt.ItemDataRole.UserRole) + 1:
+            return str(item.get("id") or "")
+        if role == ITEM_ROLE:
             return item
-
         return None

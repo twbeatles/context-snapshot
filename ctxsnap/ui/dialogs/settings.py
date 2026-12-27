@@ -13,23 +13,17 @@ from ctxsnap.app_storage import (
 )
 from ctxsnap.constants import APP_NAME, DEFAULT_TAGS, default_tags_for_language
 from ctxsnap.i18n import tr
+from ctxsnap.ui.common import (
+    bind_return_key,
+    fit_to_screen,
+    make_scrollable,
+)
 from ctxsnap.ui.styles import (
     NoScrollComboBox,
     NoScrollDoubleSpinBox,
     NoScrollSpinBox,
 )
 from ctxsnap.utils import log_exc
-
-
-def _make_scrollable(widget: QtWidgets.QWidget) -> QtWidgets.QScrollArea:
-    """Wrap a widget in a scroll area for overflow handling."""
-    scroll = QtWidgets.QScrollArea()
-    scroll.setWidget(widget)
-    scroll.setWidgetResizable(True)
-    scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
-    scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-    scroll.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-    return scroll
 
 
 class SettingsDialog(QtWidgets.QDialog):
@@ -56,7 +50,8 @@ class SettingsDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.setWindowTitle(tr("Settings"))
         self.setModal(True)
-        self.setMinimumSize(780, 600)
+        self.setMinimumSize(720, 480)
+        fit_to_screen(self, 800, 680)
 
         self._settings = settings
         self._index_path = index_path
@@ -64,7 +59,7 @@ class SettingsDialog(QtWidgets.QDialog):
         self._imported_payload = None
         self._import_apply_now = False
 
-        header = QtWidgets.QLabel("⚙️ " + tr("Settings"))
+        header = QtWidgets.QLabel(tr("Settings"))
         header.setObjectName("TitleLabel")
         sub = QtWidgets.QLabel(tr("Settings Hint"))
         sub.setObjectName("HintLabel")
@@ -73,7 +68,7 @@ class SettingsDialog(QtWidgets.QDialog):
 
         # === Hotkey tab ===
         hk = settings.get("hotkey", {})
-        self.hk_enabled = QtWidgets.QCheckBox("✓ " + tr("Enable Hotkey"))
+        self.hk_enabled = QtWidgets.QCheckBox(tr("Enable Hotkey"))
         self.hk_enabled.setChecked(bool(hk.get("enabled", True)))
         self.hk_ctrl = QtWidgets.QCheckBox("Ctrl")
         self.hk_alt = QtWidgets.QCheckBox("Alt")
@@ -95,16 +90,16 @@ class SettingsDialog(QtWidgets.QDialog):
         hk_row.addWidget(self.hk_alt)
         hk_row.addWidget(self.hk_shift)
         hk_row.addStretch(1)
-        hk_row.addWidget(QtWidgets.QLabel("🔤 Key"))
+        hk_row.addWidget(QtWidgets.QLabel(tr("Key")))
         hk_row.addWidget(self.hk_key)
 
         hotkey_page = QtWidgets.QWidget()
-        hk_box = QtWidgets.QGroupBox("⌨️ " + tr("Global Hotkey"))
+        hk_box = QtWidgets.QGroupBox(tr("Global Hotkey"))
         hk_box_l = QtWidgets.QVBoxLayout(hk_box)
         hk_box_l.setSpacing(10)
         hk_box_l.addWidget(self.hk_enabled)
         hk_box_l.addLayout(hk_row)
-        hk_hint = QtWidgets.QLabel("💡 " + tr("Hotkey Hint"))
+        hk_hint = QtWidgets.QLabel(tr("Hotkey Hint"))
         hk_hint.setObjectName("HintLabel")
         hk_hint.setWordWrap(True)
         hk_layout = QtWidgets.QVBoxLayout(hotkey_page)
@@ -116,15 +111,11 @@ class SettingsDialog(QtWidgets.QDialog):
 
         # === Restore tab ===
         restore = settings.get("restore", {})
-        self.rs_folder = QtWidgets.QCheckBox("📁 " + tr("Open folder on restore"))
-        self.rs_terminal = QtWidgets.QCheckBox("💻 " + tr("Open terminal on restore"))
-        self.rs_vscode = QtWidgets.QCheckBox("🔷 " + tr("Open VSCode on restore"))
-        self.rs_running_apps = QtWidgets.QCheckBox(
-            "📱 " + tr("Restore apps on restore")
-        )
-        self.rs_checklist = QtWidgets.QCheckBox(
-            "✅ " + tr("Show post-restore checklist")
-        )
+        self.rs_folder = QtWidgets.QCheckBox(tr("Open folder on restore"))
+        self.rs_terminal = QtWidgets.QCheckBox(tr("Open terminal on restore"))
+        self.rs_vscode = QtWidgets.QCheckBox(tr("Open VSCode on restore"))
+        self.rs_running_apps = QtWidgets.QCheckBox(tr("Restore apps on restore"))
+        self.rs_checklist = QtWidgets.QCheckBox(tr("Show post-restore checklist"))
         self.rs_folder.setChecked(bool(restore.get("open_folder", True)))
         self.rs_terminal.setChecked(bool(restore.get("open_terminal", True)))
         self.rs_vscode.setChecked(bool(restore.get("open_vscode", True)))
@@ -134,14 +125,14 @@ class SettingsDialog(QtWidgets.QDialog):
         )
 
         self.preview_default = QtWidgets.QCheckBox(
-            "👁 " + tr("Show restore preview by default")
+            tr("Show restore preview by default")
         )
         self.preview_default.setChecked(
             bool(settings.get("restore_preview_default", True))
         )
 
         restore_page = QtWidgets.QWidget()
-        restore_box = QtWidgets.QGroupBox("🔄 " + tr("Restore Defaults"))
+        restore_box = QtWidgets.QGroupBox(tr("Restore Defaults"))
         restore_l = QtWidgets.QVBoxLayout(restore_box)
         restore_l.setSpacing(8)
         restore_l.addWidget(self.rs_folder)
@@ -169,9 +160,9 @@ class SettingsDialog(QtWidgets.QDialog):
         self.rp_terminal.setChecked(True)
         self.rp_vscode.setChecked(True)
         self.rp_checklist.setChecked(True)
-        self.btn_rp_add = QtWidgets.QPushButton("💾 " + tr("Add / Update"))
+        self.btn_rp_add = QtWidgets.QPushButton(tr("Add / Update"))
         self.btn_rp_add.setProperty("primary", True)
-        self.btn_rp_remove = QtWidgets.QPushButton("🗑 " + tr("Delete"))
+        self.btn_rp_remove = QtWidgets.QPushButton(tr("Delete"))
         self.btn_rp_remove.setProperty("danger", True)
         self.btn_rp_add.clicked.connect(self.add_or_update_restore_profile)
         self.btn_rp_remove.clicked.connect(self.remove_restore_profile)
@@ -180,7 +171,7 @@ class SettingsDialog(QtWidgets.QDialog):
         self._load_restore_profiles(settings.get("restore_profiles", []))
 
         rp_form = QtWidgets.QFormLayout()
-        rp_form.addRow("📝 " + tr("Name"), self.rp_name)
+        rp_form.addRow(tr("Name"), self.rp_name)
         rp_form.addRow("", self.rp_default)
         rp_form.addRow("", self.rp_folder)
         rp_form.addRow("", self.rp_terminal)
@@ -194,13 +185,13 @@ class SettingsDialog(QtWidgets.QDialog):
         rp_btns.addWidget(self.btn_rp_remove)
         rp_btns.addStretch(1)
 
-        rp_box = QtWidgets.QGroupBox("🧩 " + tr("Restore Profiles"))
+        rp_box = QtWidgets.QGroupBox(tr("Restore Profiles"))
         rp_box_l = QtWidgets.QVBoxLayout(rp_box)
         rp_box_l.addWidget(self.restore_profiles_list)
         rp_box_l.addLayout(rp_form)
         rp_box_l.addLayout(rp_btns)
 
-        restore_hint = QtWidgets.QLabel("💡 " + tr("Restore Preview Hint"))
+        restore_hint = QtWidgets.QLabel(tr("Restore Preview Hint"))
         restore_hint.setObjectName("HintLabel")
         restore_hint.setWordWrap(True)
         restore_layout = QtWidgets.QVBoxLayout(restore_page)
@@ -211,16 +202,13 @@ class SettingsDialog(QtWidgets.QDialog):
         restore_layout.addWidget(restore_hint)
         restore_layout.addStretch(1)
 
-        # === General tab (SCROLLABLE) ===
-        general_content = QtWidgets.QWidget()
-
         # Language selection
-        lang_box = QtWidgets.QGroupBox("🌐 " + tr("Language (Requires Restart)"))
+        lang_box = QtWidgets.QGroupBox(tr("Language (Requires Restart)"))
         lang_layout = QtWidgets.QHBoxLayout(lang_box)
         self.lang_combo = NoScrollComboBox()
-        self.lang_combo.addItem("🔄 " + tr("System Default"), "auto")
-        self.lang_combo.addItem("🇺🇸 English", "en")
-        self.lang_combo.addItem("🇰🇷 한국어", "ko")
+        self.lang_combo.addItem(tr("System Default"), "auto")
+        self.lang_combo.addItem("English", "en")
+        self.lang_combo.addItem("한국어", "ko")
         lang_layout.addWidget(self.lang_combo)
         lang_layout.addStretch(1)
 
@@ -257,18 +245,18 @@ class SettingsDialog(QtWidgets.QDialog):
             float(settings.get("recent_files_scan_seconds", 2.0))
         )
         self.scan_seconds_spin.setSuffix(tr("suffix_sec"))
-        self.background_recent = QtWidgets.QCheckBox("🔄 " + tr("Recent Files Scan"))
-        self.background_recent.setToolTip(tr("Recent Files Scan"))
+        self.background_recent = QtWidgets.QCheckBox(tr("Scan in background"))
+        self.background_recent.setToolTip(tr("Recent Files Hint"))
         self.background_recent.setChecked(
             bool(settings.get("recent_files_background", False))
         )
 
-        scan_box = QtWidgets.QGroupBox("📁 " + tr("Recent Files Scan"))
+        scan_box = QtWidgets.QGroupBox(tr("Recent Files Scan"))
         scan_layout = QtWidgets.QFormLayout(scan_box)
         scan_layout.setSpacing(8)
-        scan_layout.addRow("📊 " + tr("Recent Files Scan") + ":", self.recent_spin)
-        scan_layout.addRow("🔍 " + tr("Scan limit") + ":", self.scan_limit_spin)
-        scan_layout.addRow("⏱ " + tr("Scan timeout") + ":", self.scan_seconds_spin)
+        scan_layout.addRow(tr("Recent file count"), self.recent_spin)
+        scan_layout.addRow(tr("Scan limit"), self.scan_limit_spin)
+        scan_layout.addRow(tr("Scan timeout"), self.scan_seconds_spin)
         scan_layout.addRow("", self.background_recent)
 
         # Pagination
@@ -284,37 +272,28 @@ class SettingsDialog(QtWidgets.QDialog):
         self.auto_snapshot_minutes.setValue(
             int(settings.get("auto_snapshot_minutes", 0))
         )
-        self.auto_snapshot_on_git = QtWidgets.QCheckBox(
-            "📦 " + tr("Trigger on Git commit")
-        )
+        self.auto_snapshot_on_git = QtWidgets.QCheckBox(tr("Trigger on Git commit"))
         self.auto_snapshot_on_git.setChecked(
             bool(settings.get("auto_snapshot_on_git_change", False))
         )
 
-        auto_box = QtWidgets.QGroupBox("⏰ " + tr("Automation"))
+        auto_box = QtWidgets.QGroupBox(tr("Automation"))
         auto_layout = QtWidgets.QFormLayout(auto_box)
         auto_layout.setSpacing(8)
         auto_layout.addRow(
-            "📋 " + tr("Snapshot list page size") + ":", self.page_size_spin
-        )
-        auto_layout.addRow(
-            "⏱ " + tr("Interval (minutes, 0=disabled)") + ":",
+            tr("Interval (minutes, 0=disabled)"),
             self.auto_snapshot_minutes,
         )
         auto_layout.addRow("", self.auto_snapshot_on_git)
 
         # Capture settings
         capture = settings.get("capture", {})
-        self.capture_recent = QtWidgets.QCheckBox("📁 " + tr("Capture recent files"))
-        self.capture_processes = QtWidgets.QCheckBox(
-            "⚙️ " + tr("Capture running processes")
-        )
-        self.capture_running_apps = QtWidgets.QCheckBox(
-            "📱 " + tr("Running apps to restore")
-        )
-        self.capture_note = QtWidgets.QCheckBox("📝 " + tr("Capture note"))
-        self.capture_todos = QtWidgets.QCheckBox("✅ " + tr("Capture TODOs"))
-        self.capture_enforce_todos = QtWidgets.QCheckBox("⚠️ " + tr("Enforce 3 TODOs"))
+        self.capture_recent = QtWidgets.QCheckBox(tr("Capture recent files"))
+        self.capture_processes = QtWidgets.QCheckBox(tr("Capture running processes"))
+        self.capture_running_apps = QtWidgets.QCheckBox(tr("Running apps to restore"))
+        self.capture_note = QtWidgets.QCheckBox(tr("Capture note"))
+        self.capture_todos = QtWidgets.QCheckBox(tr("Capture TODOs"))
+        self.capture_enforce_todos = QtWidgets.QCheckBox(tr("Enforce 3 TODOs"))
 
         self.capture_recent.setToolTip(tr("Recent Files Hint"))
         self.capture_processes.setToolTip(tr("Privacy Hint"))
@@ -329,7 +308,7 @@ class SettingsDialog(QtWidgets.QDialog):
             bool(settings.get("capture_enforce_todos", True))
         )
 
-        capture_box = QtWidgets.QGroupBox("📸 " + tr("Capture Options"))
+        capture_box = QtWidgets.QGroupBox(tr("Capture Options"))
         capture_layout = QtWidgets.QVBoxLayout(capture_box)
         capture_layout.setSpacing(6)
         capture_layout.addWidget(self.capture_recent)
@@ -345,7 +324,7 @@ class SettingsDialog(QtWidgets.QDialog):
         self.archive_after_days.setValue(int(settings.get("archive_after_days", 0)))
         self.archive_after_days.setSuffix(tr("suffix_days"))
         self.archive_skip_pinned = QtWidgets.QCheckBox(
-            "📌 " + tr("Skip pinned snapshots when auto-archiving")
+            tr("Skip pinned snapshots when auto-archiving")
         )
         self.archive_skip_pinned.setChecked(
             bool(settings.get("archive_skip_pinned", True))
@@ -355,28 +334,20 @@ class SettingsDialog(QtWidgets.QDialog):
         self.auto_backup_hours.setValue(int(settings.get("auto_backup_hours", 0)))
         self.auto_backup_hours.setSuffix(tr("suffix_hours"))
 
-        archive_box = QtWidgets.QGroupBox("🗄️ " + tr("Archive & Backup"))
+        archive_box = QtWidgets.QGroupBox(tr("Archive & Backup"))
         archive_layout = QtWidgets.QFormLayout(archive_box)
         archive_layout.setSpacing(8)
-        archive_layout.addRow(
-            "📦 " + tr("Auto-archive after") + ":", self.archive_after_days
-        )
+        archive_layout.addRow(tr("Auto-archive after"), self.archive_after_days)
         archive_layout.addRow("", self.archive_skip_pinned)
-        archive_layout.addRow(
-            "💾 " + tr("Auto backup interval") + ":", self.auto_backup_hours
-        )
+        archive_layout.addRow(tr("Auto backup interval"), self.auto_backup_hours)
 
         # Developer flags / Sync / Security / Search
         dev_flags = settings.get("dev_flags", {})
-        self.flag_sync_enabled = QtWidgets.QCheckBox("🛰️ " + tr("Enable Sync Feature"))
-        self.flag_security_enabled = QtWidgets.QCheckBox(
-            "🔐 " + tr("Enable Security Feature")
-        )
-        self.flag_adv_search_enabled = QtWidgets.QCheckBox(
-            "🔎 " + tr("Enable Advanced Search")
-        )
+        self.flag_sync_enabled = QtWidgets.QCheckBox(tr("Enable Sync Feature"))
+        self.flag_security_enabled = QtWidgets.QCheckBox(tr("Enable Security Feature"))
+        self.flag_adv_search_enabled = QtWidgets.QCheckBox(tr("Enable Advanced Search"))
         self.flag_restore_profiles_enabled = QtWidgets.QCheckBox(
-            "🧩 " + tr("Enable Restore Profiles")
+            tr("Enable Restore Profiles")
         )
         self.flag_sync_enabled.setChecked(bool(dev_flags.get("sync_enabled", False)))
         self.flag_security_enabled.setChecked(
@@ -389,7 +360,7 @@ class SettingsDialog(QtWidgets.QDialog):
             bool(dev_flags.get("restore_profiles_enabled", False))
         )
 
-        dev_box = QtWidgets.QGroupBox("🛠️ " + tr("Developer Features"))
+        dev_box = QtWidgets.QGroupBox(tr("Developer Features"))
         dev_layout = QtWidgets.QVBoxLayout(dev_box)
         dev_layout.setSpacing(6)
         dev_layout.addWidget(self.flag_sync_enabled)
@@ -411,9 +382,9 @@ class SettingsDialog(QtWidgets.QDialog):
         self.sync_interval_minutes.setRange(0, 1440)
         self.sync_interval_minutes.setSuffix(tr("suffix_min"))
         self.sync_interval_minutes.setValue(int(sync_cfg.get("auto_interval_min", 0)))
-        self.btn_sync_now = QtWidgets.QPushButton("🔄 " + tr("Sync Now"))
+        self.btn_sync_now = QtWidgets.QPushButton(tr("Sync Now"))
         self.btn_sync_now.clicked.connect(self.request_sync_now)
-        sync_box = QtWidgets.QGroupBox("🛰️ " + tr("Sync Settings"))
+        sync_box = QtWidgets.QGroupBox(tr("Sync Settings"))
         sync_layout = QtWidgets.QFormLayout(sync_box)
         sync_layout.setSpacing(8)
         sync_layout.addRow(tr("Provider"), self.sync_provider)
@@ -422,21 +393,21 @@ class SettingsDialog(QtWidgets.QDialog):
         sync_layout.addRow("", self.btn_sync_now)
 
         security_cfg = settings.get("security", {})
-        self.dpapi_enabled = QtWidgets.QCheckBox("🔐 " + tr("Enable DPAPI"))
+        self.dpapi_enabled = QtWidgets.QCheckBox(tr("Enable DPAPI"))
         self.dpapi_enabled.setChecked(bool(security_cfg.get("dpapi_enabled", False)))
-        self.sec_note = QtWidgets.QCheckBox("📝 " + tr("Encrypt Note"))
-        self.sec_todos = QtWidgets.QCheckBox("✅ " + tr("Encrypt TODOs"))
-        self.sec_processes = QtWidgets.QCheckBox("⚙️ " + tr("Encrypt Processes"))
-        self.sec_apps = QtWidgets.QCheckBox("📱 " + tr("Encrypt Running Apps"))
+        self.sec_note = QtWidgets.QCheckBox(tr("Encrypt Note"))
+        self.sec_todos = QtWidgets.QCheckBox(tr("Encrypt TODOs"))
+        self.sec_processes = QtWidgets.QCheckBox(tr("Encrypt Processes"))
+        self.sec_apps = QtWidgets.QCheckBox(tr("Encrypt Running Apps"))
         self.sec_note.setChecked(bool(security_cfg.get("encrypt_note", True)))
         self.sec_todos.setChecked(bool(security_cfg.get("encrypt_todos", True)))
         self.sec_processes.setChecked(bool(security_cfg.get("encrypt_processes", True)))
         self.sec_apps.setChecked(bool(security_cfg.get("encrypt_running_apps", True)))
         self.btn_security_migrate = QtWidgets.QPushButton(
-            "🔐 " + tr("Encrypt existing snapshots")
+            tr("Encrypt existing snapshots")
         )
         self.btn_security_migrate.clicked.connect(self.request_security_migration)
-        sec_box = QtWidgets.QGroupBox("🔐 " + tr("Security Settings"))
+        sec_box = QtWidgets.QGroupBox(tr("Security Settings"))
         sec_layout = QtWidgets.QVBoxLayout(sec_box)
         sec_layout.setSpacing(6)
         sec_layout.addWidget(self.dpapi_enabled)
@@ -447,9 +418,7 @@ class SettingsDialog(QtWidgets.QDialog):
         sec_layout.addWidget(self.btn_security_migrate)
 
         search_cfg = settings.get("search", {})
-        self.search_enable_field_query = QtWidgets.QCheckBox(
-            "🔎 " + tr("Enable Field Query")
-        )
+        self.search_enable_field_query = QtWidgets.QCheckBox(tr("Enable Field Query"))
         self.search_enable_field_query.setChecked(
             bool(search_cfg.get("enable_field_query", True))
         )
@@ -459,7 +428,7 @@ class SettingsDialog(QtWidgets.QDialog):
         self.search_saved_queries.setPlaceholderText(
             tr("Saved queries (comma-separated)")
         )
-        search_box = QtWidgets.QGroupBox("🔎 " + tr("Search Settings"))
+        search_box = QtWidgets.QGroupBox(tr("Search Settings"))
         search_layout = QtWidgets.QFormLayout(search_box)
         search_layout.setSpacing(8)
         search_layout.addRow("", self.search_enable_field_query)
@@ -490,46 +459,62 @@ class SettingsDialog(QtWidgets.QDialog):
         self.process_keywords.setPlaceholderText(tr("Process Keywords"))
         self.process_keywords.setText(", ".join(settings.get("process_keywords", [])))
 
-        filter_box = QtWidgets.QGroupBox("🔍 " + tr("Filters"))
+        filter_box = QtWidgets.QGroupBox(tr("Filters"))
         filter_layout = QtWidgets.QFormLayout(filter_box)
         filter_layout.setSpacing(8)
+        filter_layout.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapAllRows)
+        filter_layout.addRow(tr("Exclude dirs (comma-separated)"), self.exclude_dirs)
         filter_layout.addRow(
-            "🚫 " + tr("Exclude dirs (comma-separated)") + ":", self.exclude_dirs
-        )
-        filter_layout.addRow(
-            "✅ " + tr("Include patterns for recent file scan") + ":",
+            tr("Include patterns for recent file scan"),
             self.include_patterns,
         )
         filter_layout.addRow(
-            "❌ " + tr("Exclude patterns for recent file scan") + ":",
+            tr("Exclude patterns for recent file scan"),
             self.exclude_patterns,
         )
-        filter_layout.addRow("⚙️ " + tr("Process Keywords") + ":", self.process_keywords)
+        filter_layout.addRow(tr("Process Keywords"), self.process_keywords)
 
-        privacy_hint = QtWidgets.QLabel("🔒 " + tr("Privacy Hint"))
+        privacy_hint = QtWidgets.QLabel(tr("Privacy Hint"))
         privacy_hint.setObjectName("HintLabel")
         privacy_hint.setWordWrap(True)
 
-        # General layout with all boxes
-        general_layout = QtWidgets.QVBoxLayout(general_content)
-        general_layout.setSpacing(12)
-        general_layout.setContentsMargins(16, 16, 16, 16)
-        general_layout.addWidget(lang_box)
-        general_layout.addWidget(default_root_box)
-        general_layout.addWidget(scan_box)
-        general_layout.addWidget(capture_box)
-        general_layout.addWidget(auto_box)
-        general_layout.addWidget(archive_box)
-        general_layout.addWidget(dev_box)
-        general_layout.addWidget(sync_box)
-        general_layout.addWidget(sec_box)
-        general_layout.addWidget(search_box)
-        general_layout.addWidget(filter_box)
-        general_layout.addWidget(privacy_hint)
-        general_layout.addStretch(1)
+        # One long page split into tabs by purpose.
+        def page(*widgets: QtWidgets.QWidget) -> QtWidgets.QScrollArea:
+            content = QtWidgets.QWidget()
+            box = QtWidgets.QVBoxLayout(content)
+            box.setSpacing(12)
+            box.setContentsMargins(16, 12, 16, 16)
+            for widget in widgets:
+                box.addWidget(widget)
+            box.addStretch(1)
+            return make_scrollable(content)
 
-        # Wrap in scroll area
-        general_page = _make_scrollable(general_content)
+        list_box = QtWidgets.QGroupBox(tr("Snapshot list"))
+        list_form = QtWidgets.QFormLayout(list_box)
+        list_form.addRow(tr("Snapshot list page size"), self.page_size_spin)
+
+        general_page = page(
+            lang_box, default_root_box, capture_box, list_box, privacy_hint
+        )
+        automation_page = page(auto_box, archive_box)
+        search_page = page(scan_box, filter_box, search_box)
+        advanced_page = page(dev_box, sync_box, sec_box)
+
+        # Sub-settings stay disabled until their feature is switched on.
+        for flag, box in (
+            (self.flag_sync_enabled, sync_box),
+            (self.flag_security_enabled, sec_box),
+        ):
+            box.setEnabled(flag.isChecked())
+            flag.toggled.connect(box.setEnabled)
+        rp_box.setEnabled(self.flag_restore_profiles_enabled.isChecked())
+        self.flag_restore_profiles_enabled.toggled.connect(rp_box.setEnabled)
+        self.search_enable_field_query.setEnabled(
+            self.flag_adv_search_enabled.isChecked()
+        )
+        self.flag_adv_search_enabled.toggled.connect(
+            self.search_enable_field_query.setEnabled
+        )
 
         # === Tags tab ===
         tags_content = QtWidgets.QWidget()
@@ -542,10 +527,11 @@ class SettingsDialog(QtWidgets.QDialog):
         self.tag_input = QtWidgets.QLineEdit()
         self.tag_input.setPlaceholderText(tr("Add tag placeholder"))
 
-        btn_add = QtWidgets.QPushButton("➕ " + tr("Add"))
+        btn_add = QtWidgets.QPushButton(tr("Add"))
         btn_add.setProperty("primary", True)
-        btn_remove = QtWidgets.QPushButton("🗑 " + tr("Delete"))
+        btn_remove = QtWidgets.QPushButton(tr("Delete"))
         btn_remove.setProperty("danger", True)
+        bind_return_key(self.tag_input, self.add_tag)
         btn_add.clicked.connect(self.add_tag)
         btn_remove.clicked.connect(self.remove_tag)
 
@@ -555,12 +541,12 @@ class SettingsDialog(QtWidgets.QDialog):
         tag_row.addWidget(btn_add)
         tag_row.addWidget(btn_remove)
 
-        tags_box = QtWidgets.QGroupBox("🏷️ " + tr("Tags"))
+        tags_box = QtWidgets.QGroupBox(tr("Tags"))
         tags_l = QtWidgets.QVBoxLayout(tags_box)
         tags_l.setSpacing(10)
         tags_l.addWidget(self.tags_list)
         tags_l.addLayout(tag_row)
-        tags_hint = QtWidgets.QLabel("💡 " + tr("Tags Hint"))
+        tags_hint = QtWidgets.QLabel(tr("Tags Hint"))
         tags_hint.setObjectName("HintLabel")
         tags_hint.setWordWrap(True)
         tags_layout = QtWidgets.QVBoxLayout(tags_content)
@@ -570,7 +556,7 @@ class SettingsDialog(QtWidgets.QDialog):
         tags_layout.addWidget(tags_hint)
         tags_layout.addStretch(1)
 
-        tags_page = _make_scrollable(tags_content)
+        tags_page = make_scrollable(tags_content)
 
         # === Templates tab ===
         templates_content = QtWidgets.QWidget()
@@ -580,7 +566,7 @@ class SettingsDialog(QtWidgets.QDialog):
         )
         self.templates_list.setMaximumHeight(150)
         self.template_name = QtWidgets.QLineEdit()
-        self.template_name.setPlaceholderText(tr("Title placeholder"))
+        self.template_name.setPlaceholderText(tr("Template name"))
         self.template_note = QtWidgets.QTextEdit()
         self.template_note.setPlaceholderText(tr("Note placeholder"))
         self.template_note.setMaximumHeight(80)
@@ -592,9 +578,9 @@ class SettingsDialog(QtWidgets.QDialog):
 
         self.template_tags = QtWidgets.QLineEdit()
         self.template_tags.setPlaceholderText(tr("Tags (optional)"))
-        self.btn_template_add = QtWidgets.QPushButton("💾 " + tr("Add / Update"))
+        self.btn_template_add = QtWidgets.QPushButton(tr("Add / Update"))
         self.btn_template_add.setProperty("primary", True)
-        self.btn_template_remove = QtWidgets.QPushButton("🗑 " + tr("Delete"))
+        self.btn_template_remove = QtWidgets.QPushButton(tr("Delete"))
         self.btn_template_remove.setProperty("danger", True)
         self.btn_template_add.clicked.connect(self.add_or_update_template)
         self.btn_template_remove.clicked.connect(self.remove_template)
@@ -602,12 +588,12 @@ class SettingsDialog(QtWidgets.QDialog):
 
         template_form = QtWidgets.QFormLayout()
         template_form.setSpacing(8)
-        template_form.addRow("📝 Name", self.template_name)
-        template_form.addRow("📄 Note", self.template_note)
-        template_form.addRow("1️⃣ TODO 1", self.template_todo1)
-        template_form.addRow("2️⃣ TODO 2", self.template_todo2)
-        template_form.addRow("3️⃣ TODO 3", self.template_todo3)
-        template_form.addRow("🏷️ Tags", self.template_tags)
+        template_form.addRow(tr("Name"), self.template_name)
+        template_form.addRow(tr("Note"), self.template_note)
+        template_form.addRow("TODO 1", self.template_todo1)
+        template_form.addRow("TODO 2", self.template_todo2)
+        template_form.addRow("TODO 3", self.template_todo3)
+        template_form.addRow(tr("Tags"), self.template_tags)
 
         template_btns = QtWidgets.QHBoxLayout()
         template_btns.setSpacing(8)
@@ -615,7 +601,7 @@ class SettingsDialog(QtWidgets.QDialog):
         template_btns.addWidget(self.btn_template_remove)
         template_btns.addStretch(1)
 
-        templates_box = QtWidgets.QGroupBox("📋 " + tr("Template"))
+        templates_box = QtWidgets.QGroupBox(tr("Template"))
         templates_box_l = QtWidgets.QVBoxLayout(templates_box)
         templates_box_l.setSpacing(10)
         templates_box_l.addWidget(self.templates_list)
@@ -631,30 +617,28 @@ class SettingsDialog(QtWidgets.QDialog):
         self._templates_cache = []
         self._load_templates(settings.get("templates", []))
 
-        templates_page = _make_scrollable(templates_content)
+        templates_page = make_scrollable(templates_content)
 
         # === Backup tab ===
         backup_content = QtWidgets.QWidget()
-        b_title = QtWidgets.QLabel("💾 " + tr("Backup / Restore"))
+        b_title = QtWidgets.QLabel(tr("Backup / Restore"))
         b_title.setObjectName("TitleLabel")
-        b_hint = QtWidgets.QLabel("💡 " + tr("Backup Hint"))
+        b_hint = QtWidgets.QLabel(tr("Backup Hint"))
         b_hint.setObjectName("HintLabel")
         b_hint.setWordWrap(True)
 
         # export options
-        self.exp_settings = QtWidgets.QCheckBox("⚙️ " + tr("Include settings"))
+        self.exp_settings = QtWidgets.QCheckBox(tr("Include settings"))
         self.exp_settings.setChecked(True)
         self.exp_settings.setEnabled(False)
-        self.exp_index = QtWidgets.QCheckBox("📋 " + tr("Include index"))
+        self.exp_index = QtWidgets.QCheckBox(tr("Include index"))
         self.exp_index.setChecked(True)
-        self.exp_snaps = QtWidgets.QCheckBox("📸 " + tr("Include snapshots"))
+        self.exp_snaps = QtWidgets.QCheckBox(tr("Include snapshots"))
         self.exp_snaps.setChecked(True)
-        self.exp_encrypt_backup = QtWidgets.QCheckBox(
-            "🔐 " + tr("Encrypt backup with DPAPI")
-        )
+        self.exp_encrypt_backup = QtWidgets.QCheckBox(tr("Encrypt backup with DPAPI"))
         self.exp_encrypt_backup.setChecked(False)
 
-        exp_box = QtWidgets.QGroupBox("📤 " + tr("Export options group"))
+        exp_box = QtWidgets.QGroupBox(tr("Export options group"))
         exp_l = QtWidgets.QVBoxLayout(exp_box)
         exp_l.setSpacing(8)
         exp_l.addWidget(self.exp_settings)
@@ -662,10 +646,10 @@ class SettingsDialog(QtWidgets.QDialog):
         exp_l.addWidget(self.exp_snaps)
         exp_l.addWidget(self.exp_encrypt_backup)
 
-        self.btn_export = QtWidgets.QPushButton("📤 " + tr("Export Backup"))
+        self.btn_export = QtWidgets.QPushButton(tr("Export Backup"))
         self.btn_export.setProperty("primary", True)
-        self.btn_import = QtWidgets.QPushButton("📥 " + tr("Import Backup"))
-        self.btn_reset = QtWidgets.QPushButton("🔄 " + tr("Restore Defaults"))
+        self.btn_import = QtWidgets.QPushButton(tr("Import Backup"))
+        self.btn_reset = QtWidgets.QPushButton(tr("Reset all settings"))
         self.btn_reset.setProperty("danger", True)
         self.btn_export.clicked.connect(self.export_settings)
         self.btn_import.clicked.connect(self.import_settings)
@@ -695,22 +679,29 @@ class SettingsDialog(QtWidgets.QDialog):
         b_layout.addWidget(self.b_msg)
         b_layout.addStretch(1)
 
-        backup_page = _make_scrollable(backup_content)
+        backup_page = make_scrollable(backup_content)
 
-        # Add tabs with emojis
-        tabs.addTab(general_page, "⚙️ " + tr("General"))
-        tabs.addTab(restore_page, "🔄 " + tr("Restore"))
-        tabs.addTab(hotkey_page, "⌨️ " + tr("Global Hotkey"))
-        tabs.addTab(tags_page, "🏷️ " + tr("Tags"))
-        tabs.addTab(templates_page, "📋 " + tr("Template"))
-        tabs.addTab(backup_page, "💾 Backup")
+        self.tabs = tabs
+        self._hotkey_page = make_scrollable(hotkey_page)
+        for widget, key in (
+            (general_page, "General"),
+            (make_scrollable(restore_page), "Restore"),
+            (self._hotkey_page, "Hotkey tab"),
+            (tags_page, "Tags"),
+            (templates_page, "Template"),
+            (automation_page, "Automation"),
+            (search_page, "Search tab"),
+            (backup_page, "Backup tab"),
+            (advanced_page, "Advanced tab"),
+        ):
+            tabs.addTab(widget, tr(key))
 
         # Bottom buttons
         self.err = QtWidgets.QLabel("")
-        self.err.setStyleSheet("color: #ef4444; font-weight: 500;")
         self.err.setObjectName("ErrorLabel")
-        btn_ok = QtWidgets.QPushButton("✓ " + tr("Save"))
+        btn_ok = QtWidgets.QPushButton(tr("Save"))
         btn_ok.setProperty("primary", True)
+        btn_ok.setDefault(True)
         btn_cancel = QtWidgets.QPushButton(tr("Cancel"))
         btn_ok.clicked.connect(self.validate_and_accept)
         btn_cancel.clicked.connect(self.reject)
@@ -734,7 +725,7 @@ class SettingsDialog(QtWidgets.QDialog):
         default_name = f"{APP_NAME}_backup_{datetime.now().strftime('%Y%m%d')}.json"
         path, _ = QtWidgets.QFileDialog.getSaveFileName(
             self,
-            "Export backup",
+            tr("Export Backup"),
             str(Path.home() / default_name),
             "JSON files (*.json)",
         )
@@ -755,14 +746,14 @@ class SettingsDialog(QtWidgets.QDialog):
                 include_index=bool(self.exp_index.isChecked()),
                 encrypt_backup=bool(self.exp_encrypt_backup.isChecked()),
             )
-            self.b_msg.setText(f"✅ {tr('Exported')}{path}")
+            self.b_msg.setText(f"{tr('Exported')}{path}")
         except Exception as e:
             log_exc("export backup", e)
-            QtWidgets.QMessageBox.warning(self, "Export failed", str(e))
+            QtWidgets.QMessageBox.warning(self, tr("Export failed"), str(e))
 
     def import_settings(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, "Import backup", str(Path.home()), "JSON files (*.json)"
+            self, tr("Import Backup"), str(Path.home()), "JSON files (*.json)"
         )
         if not path:
             return
@@ -777,7 +768,7 @@ class SettingsDialog(QtWidgets.QDialog):
             msg.setText(tr("Import Params"))
             msg.setInformativeText(tr("Import Info"))
             btn_apply = msg.addButton(
-                "✓ " + tr("Apply now"),
+                tr("Apply now"),
                 QtWidgets.QMessageBox.ButtonRole.AcceptRole,
             )
             _btn_keep = msg.addButton(
@@ -789,12 +780,12 @@ class SettingsDialog(QtWidgets.QDialog):
 
             if self._import_apply_now:
                 self.settingsImported.emit(payload)
-                self.b_msg.setText(f"✅ {tr('Imported+Applied')}{path}")
+                self.b_msg.setText(f"{tr('Imported+Applied')}{path}")
             else:
-                self.b_msg.setText(f"📋 {tr('Imported into dialog')}{path}")
+                self.b_msg.setText(f"{tr('Imported into dialog')}{path}")
         except Exception as e:
             log_exc("import backup", e)
-            QtWidgets.QMessageBox.warning(self, "Import failed", str(e))
+            QtWidgets.QMessageBox.warning(self, tr("Import failed"), str(e))
 
     def reset_defaults(self):
         new_settings = migrate_settings(
@@ -806,7 +797,7 @@ class SettingsDialog(QtWidgets.QDialog):
         # Keep onboarding shown; reset is for behavior not education
         new_settings["onboarding_shown"] = True
         self.apply_settings_to_controls(new_settings)
-        self.b_msg.setText("✅ " + tr("Reset to defaults done"))
+        self.b_msg.setText(tr("Reset to defaults done"))
 
     def request_security_migration(self) -> None:
         vals = self.values()
@@ -1110,13 +1101,16 @@ class SettingsDialog(QtWidgets.QDialog):
                 or self.hk_alt.isChecked()
                 or self.hk_shift.isChecked()
             ):
-                self.err.setText("⚠️ " + tr("Hotkey selection err"))
+                self.err.setText(tr("Hotkey selection err"))
+                self.tabs.setCurrentWidget(self._hotkey_page)
                 return
         default_root = self.default_root_edit.text().strip()
         if default_root and (
             not Path(default_root).exists() or not Path(default_root).is_dir()
         ):
             self.err.setText(tr("Root invalid"))
+            self.tabs.setCurrentIndex(0)
+            self.default_root_edit.setFocus()
             return
         self.accept()
 

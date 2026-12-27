@@ -7,6 +7,12 @@ from typing import Any, Dict, List, Optional
 from PySide6 import QtCore, QtWidgets
 
 from ctxsnap.i18n import tr
+from ctxsnap.ui.common import (
+    bind_return_key,
+    compact_combo,
+    fit_to_screen,
+    make_scrollable,
+)
 from ctxsnap.ui.styles import NoScrollComboBox
 from ctxsnap.utils import git_title_suggestion
 
@@ -25,7 +31,7 @@ class SnapshotDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.setWindowTitle(tr("New Snapshot"))
         self.setModal(True)
-        self.setMinimumWidth(500)
+        self.setMinimumSize(480, 420)
         self._templates = templates
         self._imported_payload = None
         self._import_apply_now = False
@@ -52,7 +58,12 @@ class SnapshotDialog(QtWidgets.QDialog):
         self.tags_list.setSelectionMode(
             QtWidgets.QAbstractItemView.SelectionMode.NoSelection
         )
-        self.tags_list.setMaximumHeight(80)
+        # Tags wrap as compact chips instead of one full-width row each.
+        self.tags_list.setObjectName("ChipList")
+        self.tags_list.setFlow(QtWidgets.QListView.Flow.LeftToRight)
+        self.tags_list.setWrapping(True)
+        self.tags_list.setResizeMode(QtWidgets.QListView.ResizeMode.Adjust)
+        self.tags_list.setFixedHeight(76)
         for t in available_tags:
             it = QtWidgets.QListWidgetItem(t)
             it.setFlags(it.flags() | QtCore.Qt.ItemFlag.ItemIsUserCheckable)
@@ -61,23 +72,26 @@ class SnapshotDialog(QtWidgets.QDialog):
                 if t in selected_tag_set
                 else QtCore.Qt.CheckState.Unchecked
             )
-            self.tags_list.addItem(it)
+            self._add_chip(it)
             selected_tag_set.discard(t)
         for t in sorted(selected_tag_set):
             it = QtWidgets.QListWidgetItem(t)
             it.setFlags(it.flags() | QtCore.Qt.ItemFlag.ItemIsUserCheckable)
             it.setCheckState(QtCore.Qt.CheckState.Checked)
-            self.tags_list.addItem(it)
+            self._add_chip(it)
 
         self.custom_tag = QtWidgets.QLineEdit()
-        self.custom_tag.setPlaceholderText(tr("Tags (optional)"))
-        self.custom_tag.returnPressed.connect(self.add_custom_tag)
+        self.custom_tag.setPlaceholderText(tr("Add tag placeholder"))
+        bind_return_key(self.custom_tag, self.add_custom_tag)
 
         self.todo1 = QtWidgets.QLineEdit()
         self.todo2 = QtWidgets.QLineEdit()
         self.todo3 = QtWidgets.QLineEdit()
-        for t in (self.todo1, self.todo2, self.todo3):
-            t.setPlaceholderText(tr("Required TODO"))
+        required = todos_enabled and enforce_todos
+        for number, t in enumerate((self.todo1, self.todo2, self.todo3), 1):
+            key = "Required TODO" if required else "Optional TODO"
+            t.setPlaceholderText(f"{tr(key)} {number}")
+            t.setAccessibleName(f"TODO {number}")
             t.setEnabled(todos_enabled)
         self.title_edit.setPlaceholderText(tr("Title placeholder"))
         self.note_edit.setPlaceholderText(tr("Note placeholder"))
@@ -92,6 +106,7 @@ class SnapshotDialog(QtWidgets.QDialog):
         self.template_apply_btn = QtWidgets.QToolButton()
         self.template_apply_btn.setText(tr("Apply"))
         self.template_apply_btn.clicked.connect(self.apply_template)
+        compact_combo(self.template_combo, 10)
         template_row.addWidget(self.template_combo, 1)
         template_row.addWidget(self.template_apply_btn)
 
@@ -113,7 +128,7 @@ class SnapshotDialog(QtWidgets.QDialog):
 
         form = QtWidgets.QFormLayout()
         form.addRow(tr("Root"), root_row)
-        form.addRow(tr("Title"), title_row)
+        form.addRow(tr("Title field"), title_row)
         form.addRow(tr("Workspace"), ws_row)
         form.addRow(tr("Note"), self.note_edit)
         form.addRow(tr("Template"), template_row)
@@ -123,7 +138,9 @@ class SnapshotDialog(QtWidgets.QDialog):
         tags_layout.addWidget(self.tags_list)
         tags_layout.addWidget(self.custom_tag)
 
-        todo_box = QtWidgets.QGroupBox(tr("Next actions (3 required)"))
+        todo_box = QtWidgets.QGroupBox(
+            tr("Next actions (3 required)") if required else tr("Next actions")
+        )
         todo_box.setEnabled(todos_enabled)
         todo_layout = QtWidgets.QVBoxLayout(todo_box)
         todo_layout.addWidget(self.todo1)
@@ -131,29 +148,48 @@ class SnapshotDialog(QtWidgets.QDialog):
         todo_layout.addWidget(self.todo3)
 
         self.err = QtWidgets.QLabel("")
-        self.err.setStyleSheet("color: #ef4444; font-weight: 500;")
         self.err.setObjectName("ErrorLabel")
+        self.err.setWordWrap(True)
 
-        btn_save = QtWidgets.QPushButton("✓ " + tr("Save Snapshot"))
+        btn_save = QtWidgets.QPushButton(tr("Save Snapshot"))
         btn_save.setProperty("primary", True)
+        btn_save.setDefault(True)
         btn_cancel = QtWidgets.QPushButton(tr("Cancel"))
+        btn_cancel.setAutoDefault(False)
         btn_save.clicked.connect(self.validate_and_accept)
         btn_cancel.clicked.connect(self.reject)
 
         btn_row = QtWidgets.QHBoxLayout()
         btn_row.setSpacing(10)
-        btn_row.addStretch(1)
+        btn_row.addWidget(self.err, 1)
         btn_row.addWidget(btn_cancel)
         btn_row.addWidget(btn_save)
 
+        body = QtWidgets.QWidget()
+        body_layout = QtWidgets.QVBoxLayout(body)
+        body_layout.setSpacing(10)
+        body_layout.setContentsMargins(0, 0, 4, 0)
+        body_layout.addLayout(form)
+        body_layout.addWidget(todo_box)
+        body_layout.addWidget(tags_box)
+        body_layout.addStretch(1)
+
+        # The form scrolls; the save and cancel buttons stay on screen.
         layout = QtWidgets.QVBoxLayout(self)
         layout.setSpacing(12)
         layout.setContentsMargins(20, 20, 20, 20)
-        layout.addLayout(form)
-        layout.addWidget(tags_box)
-        layout.addWidget(todo_box)
-        layout.addWidget(self.err)
+        layout.addWidget(make_scrollable(body), 1)
         layout.addLayout(btn_row)
+        fit_to_screen(self, 580, 780)
+
+    def _show_error(self, message: str, field: QtWidgets.QWidget) -> None:
+        self.err.setText(message)
+        field.setFocus()
+
+    def _add_chip(self, item: QtWidgets.QListWidgetItem) -> None:
+        width = self.tags_list.fontMetrics().horizontalAdvance(item.text()) + 56
+        item.setSizeHint(QtCore.QSize(width, 30))
+        self.tags_list.addItem(item)
 
     def pick_folder(self):
         path = QtWidgets.QFileDialog.getExistingDirectory(
@@ -185,7 +221,7 @@ class SnapshotDialog(QtWidgets.QDialog):
         it = QtWidgets.QListWidgetItem(t)
         it.setFlags(it.flags() | QtCore.Qt.ItemFlag.ItemIsUserCheckable)
         it.setCheckState(QtCore.Qt.CheckState.Checked)
-        self.tags_list.addItem(it)
+        self._add_chip(it)
         self.custom_tag.clear()
 
     def suggest_title(self):
@@ -208,14 +244,14 @@ class SnapshotDialog(QtWidgets.QDialog):
         root = self.root_edit.text().strip()
         # root validation
         if not root or not Path(root).exists() or not Path(root).is_dir():
-            self.err.setText(tr("Root invalid"))
+            self._show_error(tr("Root invalid"), self.root_edit)
             return
 
         workspace = self.workspace_edit.text().strip()
         if workspace and (
             not Path(workspace).exists() or not Path(workspace).is_file()
         ):
-            self.err.setText("Workspace file is invalid.")
+            self._show_error(tr("Workspace invalid"), self.workspace_edit)
             return
 
         # TODOS validation
@@ -226,7 +262,8 @@ class SnapshotDialog(QtWidgets.QDialog):
         ]
         if self.todos_enabled and self.enforce_todos:
             if any(not t for t in todos):
-                self.err.setText(tr("Todos required"))
+                empty = (self.todo1, self.todo2, self.todo3)[todos.index("")]
+                self._show_error(tr("Todos required"), empty)
                 return
         self.accept()
 
@@ -339,7 +376,7 @@ class EditSnapshotDialog(SnapshotDialog):
             it = QtWidgets.QListWidgetItem(tag)
             it.setFlags(it.flags() | QtCore.Qt.ItemFlag.ItemIsUserCheckable)
             it.setCheckState(QtCore.Qt.CheckState.Checked)
-            self.tags_list.addItem(it)
+            self._add_chip(it)
 
     def snapshot_id(self) -> str:
         return self._snapshot_id

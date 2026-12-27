@@ -1,5 +1,5 @@
 ; CtxSnap Inno Setup Installer Script
-; Build EXE first with PyInstaller so dist\CtxSnap\CtxSnap.exe exists.
+; Build EXE first with PyInstaller so dist\CtxSnap.exe exists.
 
 #define AppName "CtxSnap"
 #define AppVersion "0.1.0"
@@ -22,7 +22,7 @@ OutputBaseFilename=CtxSnap_Setup
 SetupIconFile=..\assets\icon.ico
 
 [Files]
-Source: "..\dist\CtxSnap\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

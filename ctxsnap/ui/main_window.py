@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Callable, Dict, Optional, Set
+from typing import Any, Callable, Dict, Optional, Set
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -25,6 +25,7 @@ from ctxsnap.services import (
     SearchService,
     SnapshotService,
 )
+from ctxsnap.ui.common import compact_combo, fit_to_screen
 from ctxsnap.ui.dialogs.onboarding import OnboardingDialog
 from ctxsnap.ui.main_window_sections import (
     MainWindowAutomationSection,
@@ -74,6 +75,7 @@ class MainWindow(
                     combo.addItem(label, label)
             match_index = combo.findData(current_text)
             combo.setCurrentIndex(match_index if match_index >= 0 else 0)
+        combo.setVisible(combo.count() > 1)
 
     def _apply_saved_query_choice(self, row: int) -> None:
         if row <= 0:
@@ -82,6 +84,291 @@ class MainWindow(
         if query:
             self.search.setText(query)
             self.search.setFocus()
+
+    def sync_hotkey_labels(self) -> None:
+        """Keep the quick-snapshot button and empty state in step with the hotkey."""
+        if hasattr(self, "btn_quick"):
+            self.btn_quick.setToolTip(f"{tr('Quick Snapshot')} ({self.hotkey_label()})")
+
+    def _build_left_panel(self) -> None:
+        self.search = QtWidgets.QLineEdit()
+        self.search.setPlaceholderText(tr("Search placeholder"))
+        self.search.setAccessibleName(tr("Search placeholder"))
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self._reset_pagination_and_refresh)
+        self.search.textChanged.connect(lambda _text: self._refresh_saved_query_combo())
+
+        self.saved_query_combo = NoScrollComboBox()
+        self.saved_query_combo.setAccessibleName(tr("Saved Queries"))
+        compact_combo(self.saved_query_combo, 7)
+        self.saved_query_combo.currentIndexChanged.connect(
+            self._apply_saved_query_choice
+        )
+        self._refresh_saved_query_combo()
+
+        self.selected_tags: Set[str] = set()
+        self.tag_filter_btn = QtWidgets.QToolButton()
+        self.tag_filter_btn.setText(tr("Tags"))
+        self.tag_filter_btn.setPopupMode(
+            QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup
+        )
+        self._build_tag_menu()
+
+        self.days_filter = NoScrollComboBox()
+        self.days_filter.setAccessibleName(tr("Period filter"))
+        for label, value in (
+            ("All time", "all"),
+            ("Last 1 day", "1"),
+            ("Last 3 days", "3"),
+            ("Last 7 days", "7"),
+            ("Last 30 days", "30"),
+        ):
+            self.days_filter.addItem(tr(label), value)
+        self.days_filter.currentIndexChanged.connect(self._reset_pagination_and_refresh)
+
+        self.sort_combo = NoScrollComboBox()
+        self.sort_combo.setAccessibleName(tr("Sort order"))
+        for label, value in (
+            ("Newest", "newest"),
+            ("Oldest", "oldest"),
+            ("Pinned first", "pinned"),
+            ("Title", "title"),
+        ):
+            self.sort_combo.addItem(tr(label), value)
+        self.sort_combo.currentIndexChanged.connect(self._reset_pagination_and_refresh)
+
+        self.pinned_only = QtWidgets.QCheckBox(tr("Pinned only"))
+        self.pinned_only.stateChanged.connect(self._reset_pagination_and_refresh)
+        self.show_archived = QtWidgets.QCheckBox(tr("Show archived"))
+        self.show_archived.stateChanged.connect(self._reset_pagination_and_refresh)
+
+        self.list_stack = QtWidgets.QStackedWidget()
+        self.listw = QtWidgets.QListView()
+        self.listw.setObjectName("SnapshotList")
+        self.listw.setAccessibleName(tr("Snapshot list"))
+        self.listw.setSelectionMode(
+            QtWidgets.QAbstractItemView.SelectionMode.SingleSelection
+        )
+        self.listw.setHorizontalScrollBarPolicy(
+            QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.listw.setVerticalScrollMode(
+            QtWidgets.QAbstractItemView.ScrollMode.ScrollPerPixel
+        )
+        self.listw.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
+        self.listw.customContextMenuRequested.connect(self._show_list_context_menu)
+        self.item_delegate = SnapshotItemDelegate(self.listw)
+        self.listw.setItemDelegate(self.item_delegate)
+        self.list_model = SnapshotListModel(self)
+        self.listw.setModel(self.list_model)
+        self.listw.selectionModel().currentChanged.connect(self.on_select)
+        self.list_stack.addWidget(self.listw)
+        self._build_empty_state()
+
+        self.result_label = QtWidgets.QLabel("")
+        self.result_label.setObjectName("HintLabel")
+        self.page_prev_btn = QtWidgets.QToolButton()
+        self.page_prev_btn.setText(tr("Prev"))
+        self.page_prev_btn.clicked.connect(self._prev_page)
+        self.page_next_btn = QtWidgets.QToolButton()
+        self.page_next_btn.setText(tr("Next"))
+        self.page_next_btn.clicked.connect(self._next_page)
+        self.page_label = QtWidgets.QLabel("")
+        self.page_label.setObjectName("HintLabel")
+
+        btn_new = QtWidgets.QPushButton(tr("New Snapshot"))
+        btn_new.setProperty("primary", True)
+        btn_new.setToolTip("Ctrl+N")
+        btn_new.clicked.connect(self.new_snapshot)
+        self.btn_quick = QtWidgets.QPushButton(tr("Quick Snapshot"))
+        self.btn_quick.clicked.connect(self.quick_snapshot)
+        self.sync_hotkey_labels()
+        btn_settings = QtWidgets.QPushButton(tr("Settings"))
+        btn_settings.setToolTip("Ctrl+,")
+        btn_settings.clicked.connect(self.open_settings)
+
+        search_row = QtWidgets.QHBoxLayout()
+        search_row.addWidget(self.search, 1)
+        search_row.addWidget(self.saved_query_combo)
+        search_row.addWidget(self.tag_filter_btn)
+
+        filter_row = QtWidgets.QHBoxLayout()
+        filter_row.addWidget(self.days_filter, 1)
+        filter_row.addWidget(self.sort_combo, 1)
+
+        check_row = QtWidgets.QHBoxLayout()
+        check_row.setSpacing(16)
+        check_row.addWidget(self.pinned_only)
+        check_row.addWidget(self.show_archived)
+        check_row.addStretch(1)
+
+        page_row = QtWidgets.QHBoxLayout()
+        page_row.addWidget(self.result_label)
+        page_row.addStretch(1)
+        page_row.addWidget(self.page_prev_btn)
+        page_row.addWidget(self.page_label)
+        page_row.addWidget(self.page_next_btn)
+
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addWidget(btn_new, 1)
+        buttons.addWidget(self.btn_quick)
+        buttons.addWidget(btn_settings)
+
+        self._left_panel = QtWidgets.QWidget()
+        self._left_panel.setMinimumWidth(340)
+        left = QtWidgets.QVBoxLayout(self._left_panel)
+        left.setContentsMargins(12, 12, 8, 12)
+        left.setSpacing(8)
+        left.addLayout(search_row)
+        left.addLayout(filter_row)
+        left.addLayout(check_row)
+        left.addWidget(self.list_stack, 1)
+        left.addLayout(page_row)
+        left.addLayout(buttons)
+
+    def _build_empty_state(self) -> None:
+        self.empty_state = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(self.empty_state)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(10)
+        self.empty_title = QtWidgets.QLabel("")
+        self.empty_title.setObjectName("TitleLabel")
+        self.empty_body = QtWidgets.QLabel("")
+        self.empty_body.setObjectName("HintLabel")
+        for label in (self.empty_title, self.empty_body):
+            label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+            label.setWordWrap(True)
+        self.empty_action = QtWidgets.QPushButton("")
+        self.empty_action.clicked.connect(self._run_empty_action)
+        layout.addStretch(1)
+        layout.addWidget(self.empty_title)
+        layout.addWidget(self.empty_body)
+        layout.addWidget(
+            self.empty_action, alignment=QtCore.Qt.AlignmentFlag.AlignCenter
+        )
+        layout.addStretch(1)
+        self.list_stack.addWidget(self.empty_state)
+
+    def _update_empty_state(self) -> None:
+        if self.index.get("snapshots"):
+            self.empty_title.setText(tr("No matching snapshots"))
+            self.empty_body.setText(tr("No matching body"))
+            self.empty_action.setText(tr("Reset filters"))
+        else:
+            self.empty_title.setText(tr("No snapshots yet"))
+            self.empty_body.setText(tr("Empty body").format(hotkey=self.hotkey_label()))
+            self.empty_action.setText(tr("New Snapshot"))
+
+    def _run_empty_action(self) -> None:
+        if not self.index.get("snapshots"):
+            self.new_snapshot()
+            return
+        self.selected_tags.clear()
+        self._build_tag_menu()
+        self.pinned_only.setChecked(False)
+        self.days_filter.setCurrentIndex(0)
+        self.search.clear()
+        # Archived-only libraries stay empty unless archived items are shown.
+        if not self.list_model.rowCount():
+            self.show_archived.setChecked(True)
+        self._reset_pagination_and_refresh()
+
+    def _build_right_panel(self) -> None:
+        self.detail_title = QtWidgets.QLabel(tr("No snapshot selected"))
+        self.detail_title.setObjectName("TitleLabel")
+        self.detail_meta = QtWidgets.QLabel("")
+        self.detail_meta.setObjectName("HintLabel")
+        for label in (self.detail_title, self.detail_meta):
+            label.setWordWrap(True)
+            label.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+            label.setTextInteractionFlags(
+                QtCore.Qt.TextInteractionFlag.TextSelectableByMouse
+            )
+
+        self.detail = QtWidgets.QTextEdit()
+        self.detail.setReadOnly(True)
+        self.detail.setAccessibleName(tr("Snapshot details"))
+        self.detail.setPlaceholderText(tr("Select a snapshot to see details."))
+
+        self.btn_open_root = QtWidgets.QPushButton(tr("Open Root Folder"))
+        self.btn_open_root.clicked.connect(self.open_selected_root)
+        self.btn_open_vscode = QtWidgets.QPushButton(tr("Open in VSCode"))
+        self.btn_open_vscode.clicked.connect(self.open_selected_vscode)
+        self.btn_edit = QtWidgets.QPushButton(tr("Edit"))
+        self.btn_edit.setToolTip("Ctrl+E")
+        self.btn_edit.clicked.connect(self.edit_selected)
+        self.btn_restore = QtWidgets.QPushButton(tr("Restore"))
+        self.btn_restore.setProperty("primary", True)
+        self.btn_restore.setToolTip("Ctrl+R")
+        self.btn_restore.clicked.connect(self.restore_selected)
+
+        more = QtWidgets.QMenu(self)
+        self.act_pin = more.addAction(tr("Pin"), self.toggle_pin)
+        self.act_archive = more.addAction(tr("Archive"), self.toggle_archive)
+        more.addAction(tr("Compare Snapshots") + "…", self.open_compare_dialog)
+        self.act_restore_last = more.addAction(tr("Restore Last"), self.restore_last)
+        more.addSeparator()
+        self.act_delete = more.addAction(tr("Delete") + "…", self.delete_selected)
+        self.btn_more = QtWidgets.QToolButton()
+        self.btn_more.setText(tr("More"))
+        self.btn_more.setPopupMode(
+            QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup
+        )
+        self.btn_more.setMenu(more)
+
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addWidget(self.btn_open_root)
+        buttons.addWidget(self.btn_open_vscode)
+        buttons.addStretch(1)
+        buttons.addWidget(self.btn_more)
+        buttons.addWidget(self.btn_edit)
+        buttons.addWidget(self.btn_restore)
+
+        self._right_panel = QtWidgets.QWidget()
+        right = QtWidgets.QVBoxLayout(self._right_panel)
+        right.setContentsMargins(8, 12, 12, 12)
+        right.setSpacing(8)
+        right.addWidget(self.detail_title)
+        right.addWidget(self.detail_meta)
+        right.addWidget(self.detail, 1)
+        right.addLayout(buttons)
+
+    def _sync_action_state(self, snap: Optional[Dict[str, Any]]) -> None:
+        """Enable selection actions only when there is something to act on."""
+        has_selection = snap is not None
+        for widget in (
+            self.btn_restore,
+            self.btn_edit,
+            self.btn_open_root,
+            self.btn_open_vscode,
+            self.act_pin,
+            self.act_archive,
+            self.act_delete,
+        ):
+            widget.setEnabled(has_selection)
+        self.act_restore_last.setEnabled(bool(self.index.get("snapshots")))
+        data = snap or {}
+        self.act_pin.setText(tr("Unpin") if data.get("pinned") else tr("Pin"))
+        self.act_archive.setText(
+            tr("Unarchive") if data.get("archived") else tr("Archive")
+        )
+
+    def _show_list_context_menu(self, pos: QtCore.QPoint) -> None:
+        index = self.listw.indexAt(pos)
+        if not index.isValid():
+            return
+        self.listw.setCurrentIndex(index)
+        menu = QtWidgets.QMenu(self)
+        menu.addAction(tr("Restore"), self.restore_selected)
+        menu.addAction(tr("Edit"), self.edit_selected)
+        menu.addSeparator()
+        menu.addAction(self.act_pin)
+        menu.addAction(self.act_archive)
+        menu.addAction(tr("Open Root Folder"), self.open_selected_root)
+        menu.addAction(tr("Open in VSCode"), self.open_selected_vscode)
+        menu.addSeparator()
+        menu.addAction(self.act_delete)
+        menu.exec(self.listw.viewport().mapToGlobal(pos))
 
     def _build_menus(self) -> None:
         """Menu bar for a more discoverable UX."""
@@ -176,7 +463,8 @@ class MainWindow(
     def __init__(self):
         super().__init__()
         self.setWindowTitle("CtxSnap")
-        self.setMinimumSize(1020, 640)
+        self.setMinimumSize(940, 560)
+        fit_to_screen(self, 1100, 720)
 
         # Initialize Services
         self.snapshot_service = SnapshotService()
@@ -261,233 +549,27 @@ class MainWindow(
         # UI Components
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
-
-        self.search = QtWidgets.QLineEdit()
-        self.search.setPlaceholderText(tr("Search placeholder"))
-        self.search.textChanged.connect(self._reset_pagination_and_refresh)
-        self.search.textChanged.connect(lambda _text: self._refresh_saved_query_combo())
-        self.saved_query_combo = NoScrollComboBox()
-        self.saved_query_combo.currentIndexChanged.connect(
-            self._apply_saved_query_choice
-        )
-        self._refresh_saved_query_combo()
-        self.search_btn_clear = QtWidgets.QToolButton()
-        self.search_btn_clear.setText(tr("Clear"))
-        self.search_btn_clear.clicked.connect(self._clear_search)
-
-        self.selected_tags: Set[str] = set()
-        self.tag_filter_btn = QtWidgets.QToolButton()
-        self.tag_filter_btn.setText(tr("Tags"))
-        self.tag_filter_btn.setPopupMode(
-            QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup
-        )
-        self._build_tag_menu()
-
-        self.days_filter = NoScrollComboBox()
-        self.days_filter.addItem(tr("All time"), "all")
-        self.days_filter.addItem(tr("Last 1 day"), "1")
-        self.days_filter.addItem(tr("Last 3 days"), "3")
-        self.days_filter.addItem(tr("Last 7 days"), "7")
-        self.days_filter.addItem(tr("Last 30 days"), "30")
-        self.days_filter.currentIndexChanged.connect(self._reset_pagination_and_refresh)
-
-        self.sort_combo = NoScrollComboBox()
-        self.sort_combo.addItem(tr("Newest"), "newest")
-        self.sort_combo.addItem(tr("Oldest"), "oldest")
-        self.sort_combo.addItem(tr("Pinned first"), "pinned")
-        self.sort_combo.addItem(tr("Title"), "title")
-        self.sort_combo.currentIndexChanged.connect(self._reset_pagination_and_refresh)
-
-        self.pinned_only = QtWidgets.QCheckBox(tr("Pinned only"))
-        self.pinned_only.stateChanged.connect(self._reset_pagination_and_refresh)
-
-        self.show_archived = QtWidgets.QCheckBox(tr("Show archived"))
-        self.show_archived.stateChanged.connect(self._reset_pagination_and_refresh)
-
-        # List Stack (for Empty State)
-        self.list_stack = QtWidgets.QStackedWidget()
-
-        self.listw = QtWidgets.QListView()
-        self.listw.setUniformItemSizes(False)
-        self.listw.setSelectionMode(
-            QtWidgets.QAbstractItemView.SelectionMode.SingleSelection
-        )
-        self.listw.setWordWrap(True)
-        self.listw.setTextElideMode(QtCore.Qt.TextElideMode.ElideRight)
-
-        self.item_delegate = SnapshotItemDelegate(self.listw)
-        self.listw.setItemDelegate(self.item_delegate)
-
-        self.list_model = SnapshotListModel(self)
-        self.listw.setModel(self.list_model)
-        self.listw.selectionModel().currentChanged.connect(self.on_select)
-
-        self.list_stack.addWidget(self.listw)
-
-        self.empty_state = QtWidgets.QWidget()
-        empty_layout = QtWidgets.QVBoxLayout(self.empty_state)
-        empty_layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        empty_icon = QtWidgets.QLabel("📭")
-        empty_icon.setStyleSheet("font-size: 48px; color: #606078;")
-        empty_icon.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        empty_text = QtWidgets.QLabel(
-            tr("No snapshots found.\nPress 'New Snapshot' to create one.")
-        )
-        empty_text.setStyleSheet("font-size: 14px; color: #9090a8;")
-        empty_text.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        empty_layout.addWidget(empty_icon)
-        empty_layout.addWidget(empty_text)
-
-        self.list_stack.addWidget(self.empty_state)
-
-        # Detail View
-        self.detail_title = QtWidgets.QLabel(tr("No snapshot selected"))
-        self.detail_title.setObjectName("TitleLabel")
-        self.detail_meta = QtWidgets.QLabel("")
-        self.detail_meta.setObjectName("HintLabel")
-
-        self.detail = QtWidgets.QTextEdit()
-        self.detail.setReadOnly(True)
-        self.detail.setPlaceholderText(tr("Select a snapshot to see details."))
-
-        # Buttons
-        btn_new = QtWidgets.QPushButton(tr("New Snapshot"))
-        btn_new.setProperty("primary", True)
-        self.btn_quick = QtWidgets.QPushButton(
-            f"{tr('Quick Snapshot')} ({self.hotkey_label()})"
-        )
-        btn_settings = QtWidgets.QPushButton("⚙ " + tr("Settings"))
-
-        btn_restore = QtWidgets.QPushButton("▶ " + tr("Restore"))
-        btn_restore.setProperty("primary", True)
-        btn_restore_last = QtWidgets.QPushButton(tr("Restore Last"))
-
-        btn_edit = QtWidgets.QPushButton("✏ " + tr("Edit"))
-        btn_pin = QtWidgets.QPushButton("📌 " + tr("Pin / Unpin"))
-        btn_archive = QtWidgets.QPushButton("🗄 " + tr("Archive / Unarchive"))
-        btn_compare = QtWidgets.QPushButton(tr("Compare"))
-
-        btn_open_root = QtWidgets.QPushButton("📁 " + tr("Open Root Folder"))
-        btn_open_vscode = QtWidgets.QPushButton("💻 " + tr("Open in VSCode"))
-
-        btn_delete = QtWidgets.QPushButton("🗑 " + tr("Delete"))
-        btn_delete.setProperty("danger", True)
-
-        # Connections
-        btn_new.clicked.connect(self.new_snapshot)
-        self.btn_quick.clicked.connect(self.quick_snapshot)
-        btn_settings.clicked.connect(self.open_settings)
-        btn_restore.clicked.connect(self.restore_selected)
-        btn_restore_last.clicked.connect(self.restore_last)
-        btn_open_root.clicked.connect(self.open_selected_root)
-        btn_open_vscode.clicked.connect(self.open_selected_vscode)
-        btn_delete.clicked.connect(self.delete_selected)
-        btn_edit.clicked.connect(self.edit_selected)
-        btn_pin.clicked.connect(self.toggle_pin)
-        btn_archive.clicked.connect(self.toggle_archive)
-        btn_compare.clicked.connect(self.open_compare_dialog)
-
+        self._build_left_panel()
+        self._build_right_panel()
         self._setup_shortcuts()
-
-        # Layout
-        left = QtWidgets.QVBoxLayout()
-        left.setContentsMargins(12, 12, 6, 12)
-        left.setSpacing(10)
-
-        search_row = QtWidgets.QHBoxLayout()
-        search_row.setSpacing(8)
-        search_row.addWidget(self.search, 1)
-        search_row.addWidget(self.saved_query_combo)
-        search_row.addWidget(self.search_btn_clear)
-        search_row.addWidget(self.tag_filter_btn)
-
-        filter_row = QtWidgets.QHBoxLayout()
-        filter_row.setSpacing(8)
-        filter_row.addWidget(self.days_filter)
-        filter_row.addWidget(self.sort_combo)
-        filter_row.addWidget(self.pinned_only)
-        filter_row.addWidget(self.show_archived)
-        filter_row.addStretch(1)
-
-        left.addLayout(search_row)
-        left.addLayout(filter_row)
-        left.addWidget(self.list_stack, 1)
-
-        self.result_label = QtWidgets.QLabel("")
-        self.result_label.setObjectName("HintLabel")
-        left.addWidget(self.result_label)
-
-        page_row = QtWidgets.QHBoxLayout()
-        page_row.setSpacing(6)
-        self.page_prev_btn = QtWidgets.QToolButton()
-        self.page_prev_btn.setText("← " + tr("Prev"))
-        self.page_prev_btn.clicked.connect(self._prev_page)
-        self.page_next_btn = QtWidgets.QToolButton()
-        self.page_next_btn.setText(tr("Next") + " →")
-        self.page_next_btn.clicked.connect(self._next_page)
-        self.page_label = QtWidgets.QLabel("")
-        self.page_label.setObjectName("HintLabel")
-        page_row.addWidget(self.page_prev_btn)
-        page_row.addWidget(self.page_next_btn)
-        page_row.addStretch(1)
-        page_row.addWidget(self.page_label)
-        left.addLayout(page_row)
-
-        left_btns = QtWidgets.QHBoxLayout()
-        left_btns.setSpacing(8)
-        left_btns.addWidget(btn_new)
-        left_btns.addWidget(self.btn_quick)
-        left_btns.addWidget(btn_settings)
-        left.addLayout(left_btns)
-
-        right = QtWidgets.QVBoxLayout()
-        right.setContentsMargins(6, 12, 12, 12)
-        right.setSpacing(8)
-        right.addWidget(self.detail_title)
-        right.addWidget(self.detail_meta)
-        right.addWidget(self.detail, 1)
-
-        right_btns1 = QtWidgets.QHBoxLayout()
-        right_btns1.setSpacing(8)
-        right_btns1.addWidget(btn_open_root)
-        right_btns1.addWidget(btn_open_vscode)
-        right_btns1.addStretch(1)
-        right.addLayout(right_btns1)
-
-        right_btns2 = QtWidgets.QHBoxLayout()
-        right_btns2.setSpacing(8)
-        right_btns2.addWidget(btn_pin)
-        right_btns2.addWidget(btn_archive)
-        right_btns2.addWidget(btn_compare)
-        right_btns2.addStretch(1)
-        right_btns2.addWidget(btn_edit)
-        right_btns2.addWidget(btn_delete)
-        right_btns2.addWidget(btn_restore_last)
-        right_btns2.addWidget(btn_restore)
-        right.addLayout(right_btns2)
 
         root_layout = QtWidgets.QHBoxLayout(central)
         root_layout.setContentsMargins(0, 0, 0, 0)
-        left_wrap = QtWidgets.QWidget()
-        left_wrap.setLayout(left)
-        right_wrap = QtWidgets.QWidget()
-        right_wrap.setLayout(right)
         splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
-        splitter.addWidget(left_wrap)
-        splitter.addWidget(right_wrap)
+        splitter.setChildrenCollapsible(False)
+        splitter.addWidget(self._left_panel)
+        splitter.addWidget(self._right_panel)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([380, 640])
+        splitter.setSizes([380, 720])
         root_layout.addWidget(splitter, 1)
 
         # Initial Refresh
         self._current_page = 1
         self._total_pages = 1
         self.refresh_list(reset_page=True)
-        if self.list_model.rowCount() > 0:
-            self.listw.setCurrentIndex(self.list_model.index(0, 0))
 
-        self.statusBar().showMessage(f"Storage: {app_dir()}")
+        self.statusBar().showMessage(f"{tr('Storage:')} {app_dir()}", 6000)
 
         # Timers & Workers
         self.auto_timer = QtCore.QTimer(self)
@@ -549,15 +631,21 @@ class MainWindow(
         QtGui.QShortcut(QtGui.QKeySequence("Ctrl+E"), self).activated.connect(
             self.edit_selected
         )
-        QtGui.QShortcut(QtGui.QKeySequence("Delete"), self).activated.connect(
-            self.delete_selected
-        )
         QtGui.QShortcut(QtGui.QKeySequence("Ctrl+R"), self).activated.connect(
             self.restore_selected
         )
-        QtGui.QShortcut(QtGui.QKeySequence("Return"), self).activated.connect(
-            self.restore_selected
-        )
+        # Enter and Delete act only while the list has focus, so typing in the
+        # search box can never restore or delete a snapshot.
+        for key, handler in (
+            ("Return", self.restore_selected),
+            ("Enter", self.restore_selected),
+            ("Delete", self.delete_selected),
+        ):
+            QtGui.QShortcut(
+                QtGui.QKeySequence(key),
+                self.listw,
+                context=QtCore.Qt.ShortcutContext.WidgetShortcut,
+            ).activated.connect(handler)
         QtGui.QShortcut(QtGui.QKeySequence("Ctrl+F"), self).activated.connect(
             lambda: self.search.setFocus()
         )

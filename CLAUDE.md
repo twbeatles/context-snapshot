@@ -57,6 +57,7 @@ context-snapshot/
 │       │   ├── snapshot_crud.py
 │       │   ├── settings_backup.py
 │       │   └── restore_actions.py
+│       ├── common.py
 │       ├── dialogs/
 │       ├── hotkey.py
 │       ├── models.py
@@ -69,7 +70,9 @@ context-snapshot/
 │   ├── test_sync_engine.py
 │   ├── test_security_service.py
 │   ├── test_backup_encryption.py
-│   └── test_search_service.py
+│   ├── test_search_service.py
+│   ├── test_i18n.py
+│   └── test_ui_behaviors.py
 └── .github/workflows/ci.yml
 ```
 
@@ -150,6 +153,7 @@ context-snapshot/
 python -m PyInstaller ctxsnap_win.spec
 ```
 
+- 결과물은 onefile `dist\CtxSnap.exe`이며 `installer/ctxsnap.iss`가 이 경로를 참조한다.
 - `ctxsnap_win.spec`는 section/dialogs 모듈을 `hiddenimports`에 명시해 분할 구조 빌드 안정성을 높입니다.
 
 ## 저장소 정합성 가드
@@ -161,7 +165,10 @@ python -m PyInstaller ctxsnap_win.spec
 
 ## 작업 시 유의사항
 
-- 사용자 노출 문자열은 `tr()` 경유(i18n)
+- 사용자 노출 문자열은 `tr()` 경유(i18n). en/ko 키는 `tests/test_i18n.py`가 일치를 검사한다. 뜻이 다른 문구에 같은 키를 재사용하지 않는다.
+- UI 색상은 `ui/styles.py`의 `COLORS` 토큰을 사용하고, 위젯별 `setStyleSheet`는 추가하지 않는다.
+- 다이얼로그는 본문 스크롤 + 하단 버튼 고정, 초기 크기는 `fit_to_screen()`을 사용한다. 긴 항목 콤보에는 `compact_combo()`를 적용한다.
+- QSS 아이콘은 `assets/ui/*.png`(빌드에서 QtSvg 제외). UI 점검 기록은 `docs/UI_UX_AUDIT_PLAN.md`.
 - 신규 설정 키는 `migrate_settings()` 기본값/마이그레이션에 반영
 - 스냅샷/인덱스/설정 동시 변경 경로는 롤백 보장
 - 대용량 스캔/작업은 UI 스레드 차단 금지(워커/백그라운드 처리)

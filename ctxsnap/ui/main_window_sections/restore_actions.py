@@ -47,23 +47,19 @@ class MainWindowRestoreActionsSection:
         msg = QtWidgets.QMessageBox(self._parent_widget(self))
         msg.setWindowTitle(title)
         msg.setIcon(QtWidgets.QMessageBox.Icon.Warning)
-        msg.setText("This export may include sensitive data.")
+        msg.setText(tr("Export sensitive title"))
         details: List[str] = []
         if has_sensitive:
-            details.append(
-                "Sensitive note, TODO, process, or running-app data is included."
-            )
+            details.append(tr("Export sensitive body"))
         if has_security_error:
-            details.append(
-                "Some encrypted fields could not be decrypted on this machine."
-            )
-        details.append("Choose a redacted export to remove sensitive content.")
+            details.append(tr("Export decrypt failed"))
+        details.append(tr("Export redact hint"))
         msg.setInformativeText("\n".join(details))
         btn_full = msg.addButton(
-            "Full export", QtWidgets.QMessageBox.ButtonRole.AcceptRole
+            tr("Full export"), QtWidgets.QMessageBox.ButtonRole.AcceptRole
         )
         btn_redacted = msg.addButton(
-            "Redacted export", QtWidgets.QMessageBox.ButtonRole.ActionRole
+            tr("Redacted export"), QtWidgets.QMessageBox.ButtonRole.ActionRole
         )
         msg.addButton(tr("Cancel"), QtWidgets.QMessageBox.ButtonRole.RejectRole)
         msg.exec()
@@ -184,7 +180,7 @@ class MainWindowRestoreActionsSection:
         if not snap:
             return
         export_mode = self._prompt_sensitive_export_mode(
-            title="Export snapshot",
+            title=tr("Export snapshot"),
             has_sensitive=self._snapshot_has_sensitive_payload(snap),
             has_security_error=bool(str(snap.get("_security_error", "") or "").strip()),
         )
@@ -193,7 +189,7 @@ class MainWindowRestoreActionsSection:
         default_name = f"snapshot_{sid}.json"
         path, _ = QtWidgets.QFileDialog.getSaveFileName(
             self._parent_widget(self),
-            "Export snapshot",
+            tr("Export snapshot"),
             str(Path.home() / default_name),
             "JSON files (*.json)",
         )
@@ -203,12 +199,12 @@ class MainWindowRestoreActionsSection:
             Path(path),
             self._snapshot_export_payload(snap, redacted=(export_mode == "redacted")),
         ):
-            self.statusBar().showMessage("Snapshot exported.", 2500)
+            self.statusBar().showMessage(tr("Snapshot exported"), 2500)
         else:
             QtWidgets.QMessageBox.warning(
                 self._parent_widget(self),
                 tr("Error"),
-                "Failed to export snapshot.",
+                tr("Export failed"),
             )
 
     def export_weekly_report(self) -> None:
@@ -229,7 +225,7 @@ class MainWindowRestoreActionsSection:
                 str(snap.get("_security_error", "") or "").strip()
             )
         export_mode = self._prompt_sensitive_export_mode(
-            title="Export weekly report",
+            title=tr("Export weekly report"),
             has_sensitive=has_sensitive,
             has_security_error=has_security_error,
         )
@@ -237,7 +233,7 @@ class MainWindowRestoreActionsSection:
             return
         path, _ = QtWidgets.QFileDialog.getSaveFileName(
             self._parent_widget(self),
-            "Export weekly report",
+            tr("Export weekly report"),
             str(Path.home() / "ctxsnap_weekly_report.md"),
             "Markdown files (*.md)",
         )
@@ -245,7 +241,7 @@ class MainWindowRestoreActionsSection:
             return
         lines = self._weekly_report_lines(snaps, redacted=(export_mode == "redacted"))
         Path(path).write_text("\n".join(lines), encoding="utf-8")
-        self.statusBar().showMessage("Weekly report exported.", 2500)
+        self.statusBar().showMessage(tr("Weekly report exported"), 2500)
 
     def open_compare_dialog(self) -> None:
         snapshots = [s for s in self.index.get("snapshots", []) if s.get("id")]
@@ -257,7 +253,10 @@ class MainWindowRestoreActionsSection:
             )
             return
         dlg = CompareDialog(
-            self._parent_widget(self), snapshots, loader=self.load_snapshot
+            self._parent_widget(self),
+            snapshots,
+            loader=self.load_snapshot,
+            current_id=self.selected_id() or "",
         )
         dlg.exec()
 
@@ -274,7 +273,11 @@ class MainWindowRestoreActionsSection:
             history = json.loads(history_path.read_text(encoding="utf-8"))
         except Exception:
             history = {"restores": []}
-        dlg = RestoreHistoryDialog(self._parent_widget(self), history)
+        titles = {
+            str(it.get("id")): str(it.get("title", ""))
+            for it in self.index.get("snapshots", [])
+        }
+        dlg = RestoreHistoryDialog(self._parent_widget(self), history, titles=titles)
         dlg.restoreRequested.connect(self._restore_by_id)
         dlg.exec()
 
@@ -363,11 +366,9 @@ class MainWindowRestoreActionsSection:
             )
             if dlg.exec() != QtWidgets.QDialog.DialogCode.Accepted:
                 return
+            # The preview reflects the chosen profile in its checkboxes, so these
+            # choices already include it plus any manual changes.
             ch = dlg.choices()
-            if ch.get("profile_name"):
-                ch = self.restore_service.apply_profile(
-                    self.settings, str(ch.get("profile_name")), ch
-                )
         else:
             ch = {
                 "open_folder": open_folder_default,
@@ -405,7 +406,12 @@ class MainWindowRestoreActionsSection:
 
         requested_apps = []
         if ch.get("open_running_apps"):
-            requested_apps = ch.get("running_apps") or snap.get("running_apps", [])
+            # An empty selection from the preview means "launch nothing".
+            requested_apps = (
+                ch["running_apps"]
+                if "running_apps" in ch
+                else snap.get("running_apps", [])
+            )
             running_app_failures = restore_running_apps(
                 requested_apps,
                 parent=self._parent_widget(self),
@@ -444,4 +450,4 @@ class MainWindowRestoreActionsSection:
                     self._parent_widget(self), [t for t in todos if t]
                 )
                 dlg.exec()
-        self.statusBar().showMessage("Restore triggered.", 2500)
+        self.statusBar().showMessage(tr("Snapshot Restored"), 2500)

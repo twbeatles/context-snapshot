@@ -53,7 +53,7 @@ class MainWindowSettingsBackupSection:
                 QtWidgets.QMessageBox.warning(
                     self._parent_widget(self),
                     tr("Error"),
-                    "Failed to save settings.",
+                    tr("Failed to save settings"),
                 )
                 return False
 
@@ -62,8 +62,7 @@ class MainWindowSettingsBackupSection:
             self._refresh_saved_query_combo()
         self._reset_pagination_and_refresh()
 
-        if hasattr(self, "btn_quick"):
-            self.btn_quick.setText(f"Quick Snapshot ({self.hotkey_label()})")
+        self.sync_hotkey_labels()
         self._build_menus()
 
         if callable(self.on_settings_applied):
@@ -116,7 +115,7 @@ class MainWindowSettingsBackupSection:
                         f"Failed to create safety backup before import: {backup_error}"
                     )
                 self.statusBar().showMessage(
-                    f"Safety backup created: {safety_backup.name}", 3500
+                    f"{tr('Safety backup')}: {safety_backup.name}", 3500
                 )
 
                 msg = QtWidgets.QMessageBox(self._parent_widget(self))
@@ -130,15 +129,15 @@ class MainWindowSettingsBackupSection:
                     + tr("Replace strategy")
                 )
                 btn_merge = msg.addButton(
-                    "Merge",
+                    tr("Merge"),
                     QtWidgets.QMessageBox.ButtonRole.AcceptRole,
                 )
                 btn_overwrite = msg.addButton(
-                    "Overwrite",
+                    tr("Overwrite"),
                     QtWidgets.QMessageBox.ButtonRole.DestructiveRole,
                 )
                 _btn_replace = msg.addButton(
-                    "Replace all",
+                    tr("Replace all"),
                     QtWidgets.QMessageBox.ButtonRole.DestructiveRole,
                 )
                 btn_cancel = msg.addButton(
@@ -349,9 +348,9 @@ class MainWindowSettingsBackupSection:
                 LOGGER.error("Failed to rollback settings after import failure.")
             self._reset_pagination_and_refresh()
 
-            msg = "Import failed. Changes were rolled back."
+            msg = tr("Import rolled back")
             if safety_backup:
-                msg += f"\nSafety backup: {safety_backup}"
+                msg += f"\n{tr('Safety backup')}: {safety_backup}"
             QtWidgets.QMessageBox.warning(
                 self._parent_widget(self),
                 tr("Error"),

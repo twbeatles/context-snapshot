@@ -138,13 +138,13 @@ class MainWindowAutomationSection:
                 pass
         bkp, success, error = self._auto_backup_current()
         if not success:
-            self.statusBar().showMessage(f"Auto backup failed: {error}", 3500)
+            self.statusBar().showMessage(f"{tr('Auto backup failed')}: {error}", 3500)
             LOGGER.warning("Auto backup failed: %s", error)
             return
         self.settings["auto_backup_last"] = now_iso()
         if not save_json(self.settings_path, self.settings):
             LOGGER.warning("Failed to persist auto backup timestamp.")
-        self.statusBar().showMessage(f"Auto backup created: {bkp.name}", 3500)
+        self.statusBar().showMessage(f"{tr('Auto backup created')}: {bkp.name}", 3500)
 
         # Cleanup old backups (keep last 5)
         try:
@@ -218,17 +218,13 @@ class MainWindowAutomationSection:
         source = "auto_timer" if trigger == "timer" else "auto_git"
         root_raw = str(self.settings.get("default_root", "")).strip()
         if not root_raw:
-            self.statusBar().showMessage(
-                "Auto snapshot skipped: default root is empty.", 3000
-            )
+            self.statusBar().showMessage(tr("Auto skip empty root"), 3000)
             LOGGER.warning("Auto snapshot skipped: default_root is empty.")
             return
 
         root_path = Path(root_raw).expanduser()
         if not root_path.exists() or not root_path.is_dir():
-            self.statusBar().showMessage(
-                "Auto snapshot skipped: default root is invalid.", 3000
-            )
+            self.statusBar().showMessage(tr("Auto skip invalid root"), 3000)
             LOGGER.warning("Auto snapshot skipped: invalid root=%s", root_path)
             return
         root_path = root_path.resolve()
@@ -261,9 +257,7 @@ class MainWindowAutomationSection:
             git_state_data=git_state_data,
         )
         if self._is_duplicate_auto_snapshot(root_path, auto_fp):
-            self.statusBar().showMessage(
-                "Auto snapshot skipped: no changes detected.", 2500
-            )
+            self.statusBar().showMessage(tr("Auto skip no change"), 2500)
             return
 
         self._create_snapshot(
@@ -278,7 +272,7 @@ class MainWindowAutomationSection:
             git_state_data=git_state_data,
             auto_fingerprint=auto_fp,
             check_duplicate=False,
-            status_prefix="Auto snapshot saved",
+            status_key="Auto snapshot saved",
         )
 
     def _start_recent_files_scan(self, sid: str, root: Path) -> None:

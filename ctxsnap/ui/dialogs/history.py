@@ -1,24 +1,33 @@
 from __future__ import annotations
 
 import difflib
+import html
 from typing import Any, Callable, Dict, List, Optional
 
 from PySide6 import QtCore, QtWidgets
 
 from ctxsnap.i18n import tr
-from ctxsnap.ui.styles import NoScrollComboBox
+from ctxsnap.ui.common import compact_combo, fit_to_screen, format_timestamp
+from ctxsnap.ui.styles import COLORS, NoScrollComboBox
 
 
 class RestoreHistoryDialog(QtWidgets.QDialog):
     restoreRequested = QtCore.Signal(str)
 
-    def __init__(self, parent: QtWidgets.QWidget, history: Dict[str, Any]) -> None:
+    def __init__(
+        self,
+        parent: QtWidgets.QWidget,
+        history: Dict[str, Any],
+        titles: Optional[Dict[str, str]] = None,
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("Restore History"))
         self.setModal(True)
-        self.setMinimumSize(680, 480)
+        self.setMinimumSize(560, 420)
+        fit_to_screen(self, 680, 520)
+        self._titles = titles or {}
 
-        title = QtWidgets.QLabel("📋 " + tr("Restore History"))
+        title = QtWidgets.QLabel(tr("Restore History"))
         title.setObjectName("TitleLabel")
 
         self.listw = QtWidgets.QListWidget()
@@ -35,15 +44,15 @@ class RestoreHistoryDialog(QtWidgets.QDialog):
             else []
         )
         for entry in self._items:
-            label = (
-                f"🕐 {entry.get('created_at', '')}  •  {entry.get('snapshot_id', '')}"
+            self.listw.addItem(
+                f"{format_timestamp(entry.get('created_at', ''))}  ·  "
+                f"{self._title_for(entry)}"
             )
-            self.listw.addItem(label)
 
         self.listw.currentRowChanged.connect(self._on_select)
         self.listw.itemDoubleClicked.connect(lambda _item: self._request_restore())
 
-        btn_restore = QtWidgets.QPushButton("▶ " + tr("Restore Again"))
+        btn_restore = QtWidgets.QPushButton(tr("Restore Again"))
         btn_restore.setProperty("primary", True)
         btn_restore.clicked.connect(self._request_restore)
         btn_close = QtWidgets.QPushButton(tr("Close"))
@@ -62,6 +71,10 @@ class RestoreHistoryDialog(QtWidgets.QDialog):
         layout.addWidget(self.detail, 2)
         layout.addLayout(btn_row)
 
+    def _title_for(self, entry: Dict[str, Any]) -> str:
+        sid = str(entry.get("snapshot_id", ""))
+        return self._titles.get(sid) or sid
+
     def _on_select(self, row: int) -> None:
         if row < 0 or row >= len(self._items):
             self.detail.clear()
@@ -76,23 +89,28 @@ class RestoreHistoryDialog(QtWidgets.QDialog):
                 failed_count = int(failed_raw)
             else:
                 failed_count = 0
+
+        def yes_no(key: str) -> str:
+            return tr("Yes") if entry.get(key) else tr("No")
+
         lines = [
-            f"📝 Snapshot ID: {entry.get('snapshot_id', '')}",
-            f"🕐 Created: {entry.get('created_at', '')}",
+            self._title_for(entry),
+            format_timestamp(entry.get("created_at", "")),
+            f"ID: {entry.get('snapshot_id', '')}",
             "",
-            "📂 Actions:",
-            f"   • Open folder: {'✓' if entry.get('open_folder') else '✗'}",
-            f"   • Open terminal: {'✓' if entry.get('open_terminal') else '✗'}",
-            f"   • Open VSCode: {'✓' if entry.get('open_vscode') else '✗'}",
-            f"   • Restore apps: {'✓' if entry.get('open_running_apps') else '✗'}",
+            tr("Actions"),
+            f"  {tr('Open folder')}: {yes_no('open_folder')}",
+            f"  {tr('Open terminal')}: {yes_no('open_terminal')}",
+            f"  {tr('Open VSCode')}: {yes_no('open_vscode')}",
+            f"  {tr('Open running apps')}: {yes_no('open_running_apps')}",
             "",
-            "📊 Results:",
-            f"   • Apps requested: {entry.get('running_apps_requested', 0)}",
-            f"   • Apps failed: {failed_count}",
-            f"   • Root missing: {'Yes' if entry.get('root_missing') else 'No'}",
-            f"   • VSCode opened: {'Yes' if entry.get('vscode_opened') else 'No'}",
+            tr("Results"),
+            f"  {tr('Apps requested')}: {entry.get('running_apps_requested', 0)}",
+            f"  {tr('Apps failed')}: {failed_count}",
+            f"  {tr('Root missing')}: {yes_no('root_missing')}",
+            f"  {tr('VSCode opened')}: {yes_no('vscode_opened')}",
         ]
-        self.detail.setText("\n".join(str(line) for line in lines))
+        self.detail.setPlainText("\n".join(str(line) for line in lines))
 
     def _request_restore(self) -> None:
         row = self.listw.currentRow()
@@ -111,15 +129,17 @@ class CompareDialog(QtWidgets.QDialog):
         parent: QtWidgets.QWidget,
         snapshots: List[Dict[str, Any]],
         loader: Callable[[str], Optional[Dict[str, Any]]],
+        current_id: str = "",
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("Compare Snapshots"))
         self.setModal(True)
-        self.setMinimumSize(780, 560)
+        self.setMinimumSize(640, 440)
+        fit_to_screen(self, 860, 600)
         self._snaps = snapshots
         self._loader = loader
 
-        title = QtWidgets.QLabel("🔍 " + tr("Compare two snapshots"))
+        title = QtWidgets.QLabel(tr("Compare two snapshots"))
         title.setObjectName("TitleLabel")
 
         # Combo boxes with labels
@@ -131,13 +151,21 @@ class CompareDialog(QtWidgets.QDialog):
         self.left_combo = NoScrollComboBox()
         self.right_combo = NoScrollComboBox()
         for snap in snapshots:
-            label = f"{snap.get('title', '')}  •  {snap.get('created_at', '')}"
+            label = (
+                f"{snap.get('title', '')}  ·  "
+                f"{format_timestamp(snap.get('created_at', ''))}"
+            )
             self.left_combo.addItem(label)
             self.right_combo.addItem(label)
+        compact_combo(self.left_combo, 12)
+        compact_combo(self.right_combo, 12)
 
         if snapshots:
-            self.left_combo.setCurrentIndex(0)
-            self.right_combo.setCurrentIndex(min(1, len(snapshots) - 1))
+            ids = [str(snap.get("id") or "") for snap in snapshots]
+            first = ids.index(current_id) if current_id in ids else 0
+            self.left_combo.setCurrentIndex(first)
+            second = 1 if first == 0 else 0
+            self.right_combo.setCurrentIndex(min(second, len(snapshots) - 1))
 
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(12)
@@ -149,18 +177,20 @@ class CompareDialog(QtWidgets.QDialog):
 
         self.diff_view = QtWidgets.QTextEdit()
         self.diff_view.setReadOnly(True)
-        self.diff_view.setPlaceholderText(tr("Click Compare to see differences"))
+        legend = QtWidgets.QLabel(tr("Compare legend"))
+        legend.setObjectName("HintLabel")
+        legend.setWordWrap(True)
 
-        btn_compare = QtWidgets.QPushButton("⚡ " + tr("Compare"))
-        btn_compare.setProperty("primary", True)
-        btn_compare.clicked.connect(self._run_compare)
+        # The diff follows the selection, so there is no separate run button.
+        self.left_combo.currentIndexChanged.connect(lambda _i: self._run_compare())
+        self.right_combo.currentIndexChanged.connect(lambda _i: self._run_compare())
+
         btn_close = QtWidgets.QPushButton(tr("Close"))
         btn_close.clicked.connect(self.accept)
 
         btn_row = QtWidgets.QHBoxLayout()
         btn_row.setSpacing(10)
         btn_row.addStretch(1)
-        btn_row.addWidget(btn_compare)
         btn_row.addWidget(btn_close)
 
         layout = QtWidgets.QVBoxLayout(self)
@@ -168,41 +198,38 @@ class CompareDialog(QtWidgets.QDialog):
         layout.setContentsMargins(20, 20, 20, 20)
         layout.addWidget(title)
         layout.addLayout(row)
+        layout.addWidget(legend)
         layout.addWidget(self.diff_view, 1)
         layout.addLayout(btn_row)
+        self._run_compare()
 
     def _serialize(self, snap: Dict[str, Any]) -> List[str]:
+        def files(entries: List[Any]) -> List[str]:
+            return [
+                f"  • {p.get('name', '')} → {p.get('exe', '')}" for p in entries[:10]
+            ]
+
+        recent = snap.get("recent_files", [])
         lines = [
-            f"Title: {snap.get('title', '')}",
-            f"Created: {snap.get('created_at', '')}",
-            f"Root: {snap.get('root', '')}",
-            f"Note: {snap.get('note', '')}",
+            f"{tr('Title field')}: {snap.get('title', '')}",
+            f"{tr('Created at')}: {format_timestamp(snap.get('created_at', ''))}",
+            f"{tr('Root')}: {snap.get('root', '')}",
+            f"{tr('Note')}:",
+            *[f"  {row}" for row in str(snap.get("note", "") or "").splitlines()],
             "",
-            "TODOs:",
+            f"{tr('Next actions')}:",
+            *[f"  • {t}" for t in snap.get("todos", [])],
+            "",
+            f"{tr('Tags')}: " + ", ".join(snap.get("tags", []) or []),
+            "",
+            f"{tr('Recent files')}:",
+            *[f"  • {p}" for p in recent[:10]],
         ]
-        lines.extend([f"  • {t}" for t in snap.get("todos", [])])
-        lines.append("")
-        lines.append("Tags: " + ", ".join(snap.get("tags", []) or []))
-        lines.append("")
-        lines.append("Recent files:")
-        lines.extend([f"  • {p}" for p in snap.get("recent_files", [])[:10]])
-        if len(snap.get("recent_files", [])) > 10:
-            lines.append(f"  ... and {len(snap.get('recent_files', [])) - 10} more")
-        lines.append("")
-        lines.append("Processes:")
+        if len(recent) > 10:
+            lines.append(f"  … +{len(recent) - 10}")
+        lines.extend(["", f"{tr('Processes')}:", *files(snap.get("processes", []))])
         lines.extend(
-            [
-                f"  • {p.get('name', '')} → {p.get('exe', '')}"
-                for p in snap.get("processes", [])[:10]
-            ]
-        )
-        lines.append("")
-        lines.append("Running apps:")
-        lines.extend(
-            [
-                f"  • {p.get('name', '')} → {p.get('exe', '')}"
-                for p in snap.get("running_apps", [])[:10]
-            ]
+            ["", f"{tr('Running apps')}:", *files(snap.get("running_apps", []))]
         )
         return lines
 
@@ -218,17 +245,38 @@ class CompareDialog(QtWidgets.QDialog):
         right = self._loader(right_id) or right_meta
         left_lines = self._serialize(left)
         right_lines = self._serialize(right)
-        diff = difflib.unified_diff(
-            left_lines,
-            right_lines,
-            fromfile="Snapshot A",
-            tofile="Snapshot B",
-            lineterm="",
+        diff = list(
+            difflib.unified_diff(
+                left_lines,
+                right_lines,
+                fromfile="A",
+                tofile="B",
+                lineterm="",
+            )
         )
-        diff_text = "\n".join(diff)
-        if not diff_text.strip():
-            diff_text = "✓ No differences found between the two snapshots."
-        self.diff_view.setText(diff_text)
+        if not diff:
+            self.diff_view.setPlainText(tr("No differences"))
+            return
+        self.diff_view.setHtml(self._diff_html(diff))
+
+    @staticmethod
+    def _diff_html(diff: List[str]) -> str:
+        rows = []
+        # The first two lines are the ---/+++ file headers.
+        for line in diff[2:]:
+            if line.startswith("@@"):
+                rows.append(f"<p style='color:{COLORS['text_muted']};'>⋯</p>")
+                continue
+            color = COLORS["text_secondary"]
+            if line.startswith("+"):
+                color = COLORS["success"]
+            elif line.startswith("-"):
+                color = COLORS["danger"]
+            rows.append(
+                f"<div style='color:{color}; white-space:pre-wrap;'>"
+                f"{html.escape(line) or '&nbsp;'}</div>"
+            )
+        return "".join(rows)
 
 
 class SyncConflictsDialog(QtWidgets.QDialog):
@@ -236,9 +284,10 @@ class SyncConflictsDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.setWindowTitle(tr("Sync Conflicts"))
         self.setModal(True)
-        self.setMinimumSize(720, 480)
+        self.setMinimumSize(600, 420)
+        fit_to_screen(self, 760, 520)
 
-        title = QtWidgets.QLabel("🛰️ " + tr("Sync Conflicts"))
+        title = QtWidgets.QLabel(tr("Sync Conflicts"))
         title.setObjectName("TitleLabel")
 
         self.listw = QtWidgets.QListWidget()
@@ -251,7 +300,10 @@ class SyncConflictsDialog(QtWidgets.QDialog):
             else []
         )
         for entry in self._items:
-            label = f"{entry.get('at', '')}  •  {entry.get('snapshot_id', '')}  •  {entry.get('reason', '')}"
+            label = (
+                f"{format_timestamp(entry.get('at', ''))}  ·  "
+                f"{entry.get('snapshot_id', '')}  ·  {entry.get('reason', '')}"
+            )
             self.listw.addItem(label)
         self.listw.currentRowChanged.connect(self._on_select)
 
@@ -288,19 +340,21 @@ class SyncConflictsDialog(QtWidgets.QDialog):
             else {}
         )
         lines = [
-            f"Snapshot ID: {entry.get('snapshot_id', '')}",
-            f"At: {entry.get('at', '')}",
-            f"Provider: {entry.get('provider', '')}",
-            f"Reason: {entry.get('reason', '')}",
+            f"ID: {entry.get('snapshot_id', '')}",
+            f"{tr('Occurred at')}: {format_timestamp(entry.get('at', ''))}",
+            f"{tr('Provider')}: {entry.get('provider', '')}",
+            f"{tr('Reason')}: {entry.get('reason', '')}",
             "",
-            "Local:",
+            tr("Local copy"),
             f"  Rev: {entry.get('local_rev', '')}",
-            f"  Updated: {entry.get('local_updated_at', '')}",
-            f"  Title: {local_payload.get('title', '')}",
+            f"  {tr('Updated at')}: "
+            f"{format_timestamp(entry.get('local_updated_at', ''))}",
+            f"  {tr('Title field')}: {local_payload.get('title', '')}",
             "",
-            "Remote:",
+            tr("Remote copy"),
             f"  Rev: {entry.get('remote_rev', '')}",
-            f"  Updated: {entry.get('remote_updated_at', '')}",
-            f"  Title: {remote_payload.get('title', '')}",
+            f"  {tr('Updated at')}: "
+            f"{format_timestamp(entry.get('remote_updated_at', ''))}",
+            f"  {tr('Title field')}: {remote_payload.get('title', '')}",
         ]
-        self.detail.setText("\n".join(str(line) for line in lines))
+        self.detail.setPlainText("\n".join(str(line) for line in lines))
