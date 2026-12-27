@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 
 from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 from ctxsnap import i18n
 from ctxsnap.app_storage import (
@@ -86,9 +87,37 @@ def install_qt_translator(app: QtWidgets.QApplication) -> None:
         app.installTranslator(translator)
 
 
+SINGLE_INSTANCE_NAME = "CtxSnap-single-instance"
+
+
+def _primary_instance_server(name: str = SINGLE_INSTANCE_NAME) -> QLocalServer | None:
+    """Return a listening server when this is the first instance.
+
+    A second launch finds the live server, so it can exit and let the
+    running instance come forward instead of overwriting shared files.
+    """
+    probe = QLocalSocket()
+    probe.connectToServer(name)
+    if probe.waitForConnected(500):
+        probe.disconnectFromServer()
+        return None
+    QLocalServer.removeServer(name)
+    server = QLocalServer()
+    if not server.listen(name):
+        return None
+    return server
+
+
 def main() -> None:
     app = QtWidgets.QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
+
+    single_server = _primary_instance_server()
+    if single_server is None:
+        QtWidgets.QMessageBox.information(
+            None, "CtxSnap", tr("Another instance is already running.")
+        )
+        return
     set_pretty_style(app)
     app.setStyleSheet(build_app_qss())
 
@@ -114,6 +143,16 @@ def main() -> None:
     install_qt_translator(app)
     win = MainWindow()
     win.show()
+
+    def _raise_window() -> None:
+        pending = single_server.nextPendingConnection()
+        if pending is not None:
+            pending.deleteLater()
+        win.show()
+        win.raise_()
+        win.activateWindow()
+
+    single_server.newConnection.connect(_raise_window)
 
     # First-run onboarding (in-app guide)
     if not bool(win.settings.get("onboarding_shown", False)):

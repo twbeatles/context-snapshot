@@ -154,7 +154,15 @@ class MainWindowRestoreActionsSection:
         snap = self.load_snapshot(sid)
         if not snap:
             return
-        open_folder(Path(snap["root"]))
+        root_raw = str(snap.get("root") or "").strip()
+        if not root_raw:
+            QtWidgets.QMessageBox.warning(
+                self._parent_widget(self),
+                tr("Error"),
+                tr("Snapshot file damaged"),
+            )
+            return
+        open_folder(Path(root_raw))
 
     def open_selected_vscode(self) -> None:
         sid = self.selected_id()
@@ -380,7 +388,15 @@ class MainWindowRestoreActionsSection:
             }
         show_checklist = bool(ch.get("show_checklist", show_checklist_default))
 
-        root = Path(snap["root"]).expanduser()
+        root_raw = str(snap.get("root") or "").strip()
+        if not root_raw:
+            QtWidgets.QMessageBox.warning(
+                self._parent_widget(self),
+                tr("Error"),
+                tr("Snapshot file damaged"),
+            )
+            return
+        root = Path(root_raw).expanduser()
         root_missing = False
         errors: List[str] = []
 

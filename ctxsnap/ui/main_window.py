@@ -60,6 +60,15 @@ class MainWindow(
         parts.append(str(hk.get("vk", "S")).upper())
         return "+".join(parts)
 
+    def _on_search_text_changed(self, _text: str = "") -> None:
+        # Debounce the expensive list rescan: without this, every keystroke
+        # re-reads snapshot files (plus DPAPI decryption) for all items.
+        timer = getattr(self, "_search_debounce", None)
+        if timer is not None:
+            timer.start(200)
+        else:
+            self._reset_pagination_and_refresh()
+
     def _refresh_saved_query_combo(self) -> None:
         if not hasattr(self, "saved_query_combo"):
             return
@@ -95,7 +104,11 @@ class MainWindow(
         self.search.setPlaceholderText(tr("Search placeholder"))
         self.search.setAccessibleName(tr("Search placeholder"))
         self.search.setClearButtonEnabled(True)
-        self.search.textChanged.connect(self._reset_pagination_and_refresh)
+        self._search_debounce = QtCore.QTimer(self)
+        self._search_debounce.setSingleShot(True)
+        self._search_debounce.setInterval(200)
+        self._search_debounce.timeout.connect(self._reset_pagination_and_refresh)
+        self.search.textChanged.connect(self._on_search_text_changed)
         self.search.textChanged.connect(lambda _text: self._refresh_saved_query_combo())
 
         self.saved_query_combo = NoScrollComboBox()

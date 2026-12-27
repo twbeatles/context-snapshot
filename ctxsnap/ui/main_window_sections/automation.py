@@ -304,6 +304,10 @@ class MainWindowAutomationSection:
         thread.start()
 
     def _on_recent_files_ready(self, sid: str, files: List[str]) -> None:
+        # The snapshot may have been deleted while the scan was running.
+        # Writing it back would resurrect the file and re-register it on sync.
+        if not any(it.get("id") == sid for it in self.index.get("snapshots", [])):
+            return
         snap = self.load_snapshot_raw(sid)
         if not snap:
             return

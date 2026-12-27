@@ -538,9 +538,10 @@ def migrate_snapshot(snap: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def gen_id() -> str:
-    import random
+    import uuid
 
-    return datetime.now().strftime("%Y%m%d-%H%M%S") + f"-{random.randint(100, 999)}"
+    # uuid suffix: unique even when several snapshots are created in one second.
+    return datetime.now().strftime("%Y%m%d-%H%M%S") + f"-{uuid.uuid4().hex[:8]}"
 
 
 def save_snapshot_file(path: Path, snap: Dict[str, Any]) -> bool:

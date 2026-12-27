@@ -2,7 +2,13 @@ from __future__ import annotations
 
 import pytest
 
-from ctxsnap.app_storage import migrate_settings, migrate_snapshot, safe_snapshot_path
+from ctxsnap.app_storage import (
+    gen_id,
+    is_valid_snapshot_id,
+    migrate_settings,
+    migrate_snapshot,
+    safe_snapshot_path,
+)
 from ctxsnap.constants import default_tags_for_language
 from ctxsnap.services.snapshot_service import SnapshotService
 
@@ -42,6 +48,12 @@ def test_default_tags_follow_language_without_overwriting_existing_tags() -> Non
 def test_safe_snapshot_path_rejects_unsafe_ids(tmp_path, sid: str) -> None:
     with pytest.raises(ValueError):
         safe_snapshot_path(tmp_path, sid)
+
+
+def test_gen_id_unique_in_burst() -> None:
+    ids = {gen_id() for _ in range(1000)}
+    assert len(ids) == 1000
+    assert all(is_valid_snapshot_id(sid) for sid in ids)
 
 
 def test_migrate_snapshot_backfills_revision_and_git_state() -> None:

@@ -102,7 +102,15 @@ class RestorePreviewDialog(QtWidgets.QDialog):
         )
         self.apps_list.setMaximumHeight(120)
         for app in running_apps:
+            if not isinstance(app, dict):
+                continue
             label = f"{app.get('name', '')}  ·  {app.get('exe', '')}"
+            cmdline = app.get("cmdline") or []
+            if isinstance(cmdline, list) and any(str(p).strip() for p in cmdline):
+                args = " ".join(str(p) for p in cmdline[:3])
+                if len(cmdline) > 3 or len(args) > 120:
+                    args = args[:120] + "…"
+                label += f"  ·  {args}"
             item = QtWidgets.QListWidgetItem(label)
             item.setFlags(item.flags() | QtCore.Qt.ItemFlag.ItemIsUserCheckable)
             # Preselected; the list is only active when app restore is on.

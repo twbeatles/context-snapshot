@@ -270,9 +270,41 @@ def list_running_apps() -> List[RunningAppInfo]:
     return results
 
 
+def sanitize_restorable_apps(apps: object) -> List[Dict[str, object]]:
+    """Keep only restorable app entries with bounded exe/cmdline values.
+
+    Snapshots can come from imported backup files, so entries are validated
+    here instead of trusting stored paths and arguments blindly.
+    """
+    clean: List[Dict[str, object]] = []
+    if not isinstance(apps, list):
+        return clean
+    for app in apps:
+        if not isinstance(app, dict):
+            continue
+        exe = str(app.get("exe") or "").strip()
+        if not exe or len(exe) > 2048:
+            continue
+        cmdline = app.get("cmdline")
+        if not isinstance(cmdline, list):
+            cmdline = []
+        cmdline = [str(part)[:4096] for part in cmdline[:10]]
+        clean.append(
+            {
+                "pid": _to_int(app.get("pid"), 0),
+                "name": str(app.get("name") or "")[:256],
+                "exe": exe,
+                "title": str(app.get("title") or "")[:512],
+                "cmdline": cmdline,
+            }
+        )
+    return clean
+
+
 def restore_running_apps(
     apps: List[Dict[str, object]], parent: Optional[QtWidgets.QWidget] = None
 ) -> List[str]:
+    apps = sanitize_restorable_apps(apps)
     if not apps:
         return []
     running: set[str] = set()
@@ -358,15 +390,25 @@ def git_title_suggestion(root: Path) -> Optional[str]:
         return None
     try:
         subprocess.check_output(
-            [git, "-C", str(root), "rev-parse", "--show-toplevel"], text=True, timeout=5
+            [git, "-C", str(root), "rev-parse", "--show-toplevel"],
+            text=True,
+            timeout=5,
+            encoding="utf-8",
+            errors="replace",
         )
         branch = subprocess.check_output(
             [git, "-C", str(root), "rev-parse", "--abbrev-ref", "HEAD"],
             text=True,
             timeout=5,
+            encoding="utf-8",
+            errors="replace",
         ).strip()
         subj = subprocess.check_output(
-            [git, "-C", str(root), "log", "-1", "--pretty=%s"], text=True, timeout=5
+            [git, "-C", str(root), "log", "-1", "--pretty=%s"],
+            text=True,
+            timeout=5,
+            encoding="utf-8",
+            errors="replace",
         ).strip()
         return f"{root.name} [{branch}] - {subj}"
     except Exception as e:
@@ -383,21 +425,29 @@ def git_state_details(root: Path) -> Optional[Dict[str, Any]]:
             [git, "-C", str(root), "rev-parse", "--show-toplevel"],
             text=True,
             timeout=5,
+            encoding="utf-8",
+            errors="replace",
         )
         branch = subprocess.check_output(
             [git, "-C", str(root), "rev-parse", "--abbrev-ref", "HEAD"],
             text=True,
             timeout=5,
+            encoding="utf-8",
+            errors="replace",
         ).strip()
         sha = subprocess.check_output(
             [git, "-C", str(root), "rev-parse", "HEAD"],
             text=True,
             timeout=5,
+            encoding="utf-8",
+            errors="replace",
         ).strip()
         porcelain = subprocess.check_output(
             [git, "-C", str(root), "status", "--porcelain"],
             text=True,
             timeout=5,
+            encoding="utf-8",
+            errors="replace",
         )
         changed = 0
         staged = 0

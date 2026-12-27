@@ -63,11 +63,95 @@ def test_selection_survives_a_refresh(window: MainWindow) -> None:
 
 def test_actions_disable_and_detail_clears_without_results(window: MainWindow) -> None:
     window.search.setText("no-such-snapshot")
+    # Search refresh is debounced; flush the pending timer for a sync assert.
+    window._search_debounce.stop()
+    window._reset_pagination_and_refresh()
     assert window.list_stack.currentWidget() is window.empty_state
     assert not window.btn_restore.isEnabled()
     assert not window.act_delete.isEnabled()
     window._run_empty_action()
     assert window.btn_restore.isEnabled()
+
+
+def test_search_refresh_is_debounced(window: MainWindow) -> None:
+    window.search.setText("no-such-snapshot")
+    # Not applied yet: the debounce timer is pending instead of a sync rescan.
+    assert window._search_debounce.isActive()
+    assert window.list_stack.currentWidget() is not window.empty_state
+    window._search_debounce.timeout.emit()
+    assert window.list_stack.currentWidget() is window.empty_state
+
+
+def test_restore_by_id_with_missing_root_warns_instead_of_crashing(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    snap = {
+        "id": "noroot1",
+        "title": "broken",
+        "created_at": "2026-01-01T00:00:00",
+        "todos": ["a", "b", "c"],
+        "tags": [],
+    }
+    save_snapshot_file(window.snaps_dir / "noroot1.json", snap)
+    window.index["snapshots"].append(dict(snap))
+    save_json(window.index_path, window.index)
+    window.settings["restore_preview_default"] = False
+    warned: list = []
+    monkeypatch.setattr(
+        QtWidgets.QMessageBox, "warning", lambda *a, **k: warned.append(a)
+    )
+    window._restore_by_id("noroot1")  # must not raise KeyError
+    assert warned
+
+
+def test_delete_keeps_file_and_index_when_index_save_fails(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import ctxsnap.ui.main_window_sections.snapshot_crud as crudmod
+
+    window._reset_pagination_and_refresh()
+    window.select_snapshot("old")
+    monkeypatch.setattr(
+        QtWidgets.QMessageBox,
+        "question",
+        lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes,
+    )
+    monkeypatch.setattr(crudmod, "save_json", lambda path, data: False)
+    warned: list = []
+    monkeypatch.setattr(
+        QtWidgets.QMessageBox, "warning", lambda *a, **k: warned.append(a)
+    )
+    window.delete_selected()
+    assert (window.snaps_dir / "old.json").exists()
+    assert any(it.get("id") == "old" for it in window.index["snapshots"])
+    assert warned
+
+
+def test_duplicate_auto_snapshot_matches_unnormalized_root(
+    window: MainWindow, tmp_path: Path
+) -> None:
+    root = tmp_path.resolve()
+    window.index["snapshots"].append(
+        {
+            "id": "a1",
+            "root": str(root).replace("\\", "/"),
+            "source": "auto_timer",
+            "auto_fingerprint": "fp1",
+        }
+    )
+    assert window._is_duplicate_auto_snapshot(root, "fp1") is True
+    assert window._is_duplicate_auto_snapshot(root, "other") is False
+
+
+def test_recent_files_ready_skips_deleted_snapshot(window: MainWindow) -> None:
+    sid = "gone"
+    path = window.snaps_dir / f"{sid}.json"
+    raw = '{"id": "gone", "created_at": "2026-01-01T00:00:00"}'
+    path.write_text(raw, encoding="utf-8")
+    # "gone" is not in the index: it was deleted while the scan was running.
+    window._on_recent_files_ready(sid, ["C:/x.py"])
+    assert path.read_text(encoding="utf-8") == raw
+    assert all(it.get("id") != sid for it in window.index["snapshots"])
 
 
 def test_preview_with_every_app_unchecked_selects_none() -> None:

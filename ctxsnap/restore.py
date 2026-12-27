@@ -95,9 +95,19 @@ def open_vscode_at(target: Path) -> Tuple[bool, str]:
             LOGGER.warning(msg)
             return False, msg
 
-        subprocess.Popen(
-            [code, str(target)], shell=True
-        )  # shell=True for .cmd execution if needed
+        # Never use shell=True: target comes from snapshot data and could
+        # contain cmd metacharacters. Batch wrappers (.cmd/.bat) still need
+        # cmd.exe, so invoke it explicitly with both parts quoted. Quotes are
+        # illegal in Windows paths, so stripping them cannot break a real path.
+        safe_target = str(target).replace('"', "")
+        safe_code = str(code).replace('"', "")
+        if safe_code.lower().endswith((".cmd", ".bat")):
+            subprocess.Popen(
+                ["cmd.exe", "/d", "/s", "/c", f'"{safe_code}" "{safe_target}"'],
+                shell=False,
+            )
+        else:
+            subprocess.Popen([safe_code, safe_target], shell=False)
         return True, ""
     except Exception as e:
         msg = f"Failed to open VSCode at {target}: {e}"

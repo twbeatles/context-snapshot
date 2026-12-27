@@ -183,13 +183,13 @@ python -m PyInstaller ctxsnap_win.spec
 ### 이 저장소 상태
 
 - **프로젝트**: `context-snapshot`
-- **Spec Kit 초기화**: `.specify/ 있음`
+- **Spec Kit 초기화**: 미초기화 (저장소에 `.specify/` 없음, 2026-12-27 확인)
 - **에이전트 스킬**: Grok=True, Claude=True, Codex/Agy(.agents)=True
-- **활성 기능**: 아직 `specs/` 기능 명세 없음 — `.specify/` 만 준비된 상태
+- **활성 기능**: 없음 (`specs/`, `.specify/` 모두 없음)
 
 ### 에이전트가 먼저 읽을 파일
 
-1. `.specify/` 및 `.grok/skills` / `.claude/skills` / `.agents/skills` 의 `speckit-*`
+1. Spec Kit을 새로 도입한다면 `specify init` 후 `.specify/` 및 스킬 디렉터리의 `speckit-*`를 따른다.
 2. 기능 작업 시작 시 `/speckit-specify` 로 `specs/00N-...` 생성
 
 ### 권장 워크플로 (스킬 / 슬래시 커맨드)

@@ -20,7 +20,7 @@ from ctxsnap.constants import APP_NAME
 from ctxsnap.core.logging import get_logger
 from ctxsnap.i18n import tr
 from ctxsnap.ui.dialogs.settings import SettingsDialog
-from ctxsnap.utils import log_exc, snapshot_mtime
+from ctxsnap.utils import log_exc, sanitize_restorable_apps, snapshot_mtime
 
 LOGGER = get_logger()
 
@@ -182,6 +182,11 @@ class MainWindowSettingsBackupSection:
                     if not isinstance(raw_snap, dict):
                         continue
                     snap = migrate_snapshot(dict(raw_snap))
+                    # Imported files are untrusted: bound executable paths and
+                    # arguments before they can reach the restore launcher.
+                    snap["running_apps"] = sanitize_restorable_apps(
+                        snap.get("running_apps")
+                    )
                     sid = str(snap.get("id") or "").strip()
                     if not is_valid_snapshot_id(sid):
                         LOGGER.warning(

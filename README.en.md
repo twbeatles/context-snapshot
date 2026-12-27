@@ -96,7 +96,7 @@ python ctxsnap_win.py
    - **Title**: A title representing your current work status
    - **Root Folder**: Select the project folder you're working on
    - **Note**: A brief note about the current state
-   - **3 TODOs**: Three things to do next (required!)
+   - **3 TODOs**: Three things to do next (required! can be disabled in Settings)
    - **Tags**: Select categorization tags
 4. Click **Save**
 
@@ -309,6 +309,7 @@ CtxSnap resides in the system tray.
 **Minimize to Tray:**
 - Clicking the close button (×) minimizes to tray
 - To fully exit: Tray menu → Quit
+- If already running, launching again brings the existing window forward (no duplicate instances)
 
 ---
 

@@ -207,7 +207,8 @@ class SyncEngine:
                 },
             )
         history["conflicts"] = items[:500]
-        save_json(self.conflicts_path, history)
+        if not save_json(self.conflicts_path, history):
+            LOGGER.warning("sync failed to persist conflict queue")
 
     def sync(self) -> Dict[str, Any]:
         LOGGER.info("sync_pull provider=%s", self.provider.name)
@@ -264,7 +265,12 @@ class SyncEngine:
             except Exception as exc:
                 LOGGER.warning("sync cleanup failed for %s: %s", path.name, exc)
         for sid, snap in merged.items():
-            save_snapshot_file(safe_snapshot_path(self.local_snaps_dir, sid), snap)
+            if not save_snapshot_file(
+                safe_snapshot_path(self.local_snaps_dir, sid), snap
+            ):
+                raise RuntimeError(
+                    f"sync aborted: failed to persist local snapshot {sid}"
+                )
 
         local_index_map = local_index if isinstance(local_index, dict) else {}
         merged_index: Dict[str, Any] = copy.deepcopy(local_index_map)
@@ -288,7 +294,8 @@ class SyncEngine:
             )
         ]
         merged_index = self.snapshot_service.migrate_index(merged_index)
-        save_json(self.local_index_path, merged_index)
+        if not save_json(self.local_index_path, merged_index):
+            raise RuntimeError("sync aborted: failed to persist local index")
 
         push_map = dict(merged)
         for conflict in conflicts:
@@ -320,7 +327,8 @@ class SyncEngine:
             "snapshot_count": len(merged),
             "conflict_count": len(conflicts),
         }
-        save_json(self.state_path, state)
+        if not save_json(self.state_path, state):
+            raise RuntimeError("sync aborted: failed to persist sync state")
         self._record_conflicts(conflicts)
 
         return {

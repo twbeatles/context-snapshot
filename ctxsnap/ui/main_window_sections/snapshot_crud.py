@@ -196,9 +196,8 @@ class MainWindowSnapshotCrudSection:
     def _is_duplicate_auto_snapshot(
         self, root_path: Path, auto_fingerprint: str
     ) -> bool:
-        root = str(root_path.resolve())
         for it in self.index.get("snapshots", []):
-            if str(it.get("root", "")) != root:
+            if not self._safe_path_equals(str(it.get("root", "")), root_path):
                 continue
             source = str(it.get("source", ""))
             if source not in {"auto_timer", "auto_git"}:
@@ -560,6 +559,11 @@ class MainWindowSnapshotCrudSection:
             if len(wss) == 1:
                 ws = str(wss[0].resolve())
         sid = gen_id()
+        existing_ids = {
+            str(it.get("id")) for it in self.index.get("snapshots", [])
+        }
+        while sid in existing_ids or self.snap_path(sid).exists():
+            sid = gen_id()
         capture = self.settings.get("capture", {})
         capture_recent = bool(capture.get("recent_files", True))
         capture_processes = bool(capture.get("processes", True))
@@ -732,29 +736,36 @@ class MainWindowSnapshotCrudSection:
         )
         if r != QtWidgets.QMessageBox.StandardButton.Yes:
             return
-        p = self.snap_path(sid)
-        if p.exists():
-            try:
-                p.unlink()
-            except Exception as e:
-                log_exc("delete snapshot file", e)
-                QtWidgets.QMessageBox.warning(
-                    self._parent_widget(self),
-                    tr("Error"),
-                    tr("Failed to delete snapshot file") + f": {e}",
-                )
-                return
+        # Persist the index (with tombstone) BEFORE deleting the file, so a
+        # failed index write never loses the deletion record needed by sync.
+        prev_index = copy.deepcopy(self.index)
         self.index["snapshots"] = [
             x for x in self.index.get("snapshots", []) if x.get("id") != sid
         ]
         self.index = self.snapshot_service.upsert_tombstone(self.index, sid)
         self.index = self.snapshot_service.touch_index(self.index)
         if not save_json(self.index_path, self.index):
+            self.index = prev_index
             QtWidgets.QMessageBox.warning(
                 self._parent_widget(self),
                 tr("Error"),
                 tr("Failed to save index"),
             )
             return
+        p = self.snap_path(sid)
+        if p.exists():
+            try:
+                p.unlink()
+            except Exception as e:
+                log_exc("delete snapshot file", e)
+                self.index = prev_index
+                if not save_json(self.index_path, self.index):
+                    LOGGER.error("Failed to rollback index after delete error.")
+                QtWidgets.QMessageBox.warning(
+                    self._parent_widget(self),
+                    tr("Error"),
+                    tr("Failed to delete snapshot file") + f": {e}",
+                )
+                return
         self._reset_pagination_and_refresh()
         self.statusBar().showMessage(tr("Deleted"), 2000)
