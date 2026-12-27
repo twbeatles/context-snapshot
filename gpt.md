@@ -61,7 +61,7 @@
 - Packaging check: `ctxsnap_win.spec` remains valid; no new hidden imports were needed because new UI is inside existing modules.
 
 ### Repo guardrails
-- `pyrightconfig.json`: shared Windows typing config, Python 3.11 target.
+- `pyrightconfig.json`: shared Windows typing config, Python 3.15 target.
 - `.editorconfig`: UTF-8 + CRLF + final-newline/trailing-space policy.
 - `.gitattributes`: repository text EOL normalization.
 - `.gitignore`: excludes build/cache/runtime plus release artifacts such as installer output, archives, MSI, and PDB files.

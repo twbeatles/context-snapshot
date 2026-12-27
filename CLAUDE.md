@@ -158,7 +158,7 @@ python -m PyInstaller ctxsnap_win.spec
 
 ## 저장소 정합성 가드
 
-- `pyrightconfig.json`: Pylance/pyright 공통 타입 검사 설정 (Windows, Python 3.11)
+- `pyrightconfig.json`: Pylance/pyright 공통 타입 검사 설정 (Windows, Python 3.15)
 - `.editorconfig`: UTF-8, CRLF, final newline, trailing whitespace 정책
 - `.gitattributes`: 텍스트 파일 EOL 정규화 정책
 - `.gitignore`: 빌드 산출물/캐시/로컬 환경 파일 제외
